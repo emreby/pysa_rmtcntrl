@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var CFG = window.GMI_CONFIG || {};
-  var VERSION = '2.7.0';
+  var VERSION = '2.7.1';
   var NATIVE = window.GMI_NATIVE || null;
   var GA = window.GMIA || null;
   var USE_PHONE = !!(NATIVE && GA);
@@ -291,6 +291,14 @@
     });
   }
 
+  // Kartta kısa kaynak adı: "Yahoo Finance (NY kapanışına göre)" → "Yahoo Finance"; yedek kaynaksa "(yedek)"
+  function kisaKaynak(s) {
+    if (!s) return '';
+    var t = String(s), yedek = /yedek/i.test(t);
+    if (/^hesap/i.test(t)) return yedek ? 'hesap (yedek kaynaklarla)' : 'hesap (Yahoo verisi)';
+    return t.split(/[;(]/)[0].trim() + (yedek ? ' (yedek)' : '');
+  }
+
   function priceCard(r) {
     var c = el('div', 'card');
     c.append(el('div', 'pname', r.name));
@@ -306,6 +314,8 @@
     else if (r.chg_pct != null) c.append(el('div', 'pchg ' + dir(r.chg_pct), pct(r.chg_pct)));
     else if (r.bid != null) c.append(el('div', 'pchg flat', 'alış / satış'));
     c.append(el('div', 'pmeta', (r.time || '') + ' · ' + (r.kind || '')));
+    var kk = kisaKaynak(r.source);
+    if (kk) c.append(el('div', 'pmeta', 'Kaynak: ' + kk));
     return c;
   }
 
@@ -404,7 +414,7 @@
       if (dg.doviz === false) gecersiz.push('döviz');
     }
     if (!TG && !AK) { box.append(el('p', 'sub', telefonda ? 'Kaynaklardan fiyat alınamadı.' : 'Kuyumcu ve döviz bürosu fiyatları Android uygulamasında, veriler telefona çekilince görünür.')); return; }
-    var tbl = el('table', 'tbl kaynak-tbl'), th = el('thead'), hr = el('tr'), tb = el('tbody'), supheli = [];
+    var tbl = el('table', 'tbl kaynak-tbl'), th = el('thead'), hr = el('tr'), tb = el('tbody'), supheli = [], farkVar = false;
     ['Ürün', 'Kaynak', 'Alış', 'Satış'].forEach(function (x) { hr.append(el('th', null, x)); });
     th.append(hr); tbl.append(th, tb);
     KAYNAK_URUN.forEach(function (u) {
@@ -422,14 +432,14 @@
         var alt = [r.ad, r.saat].filter(Boolean).join(' · ');
         if (alt) c1.append(el('span', 'kaynak-not', alt));
         var c3 = el('td', null, num(r.satis, dp));
-        if (r.fark != null) c3.append(el('span', 'kaynak-not', (r.fark >= 0 ? '+' : '−') + '%' + num(Math.abs(r.fark), 1)));
+        if (r.fark != null) { farkVar = true; c3.append(el('span', 'kaynak-not', (r.fark >= 0 ? '+' : '−') + '%' + num(Math.abs(r.fark), 1))); }
         tr.append(c0, c1, td(num(r.alis, dp)), c3);
         tb.append(tr);
       });
     });
     if (tb.children.length) { var tw = el('div', 'tw'); tw.append(tbl); box.append(tw); }
     var notlar = [];
-    if (tb.querySelector('.kaynak-not')) notlar.push('Altınkaynak satırındaki yüzde, satış fiyatının Truncgil (serbest piyasa) satışından farkıdır.');
+    if (farkVar) notlar.push('Altınkaynak satırındaki yüzde, satış fiyatının Truncgil (serbest piyasa) satışından farkıdır.');
     if (supheli.length) notlar.push('Altınkaynak verisinde beklenmedik değer (' + supheli.join(', ') + '): serbest piyasadan %25\'ten fazla farklı olduğu için gösterilmedi; servis biçimini değiştirmiş olabilir.');
     if (gecersiz.length) notlar.push('Altınkaynak ' + gecersiz.join(' ve ') + ' fiyatları gösterilmedi: değerler diğer kaynaklarla uyuşmuyor (%25\'ten fazla fark); servis biçimini değiştirmiş olabilir.');
     if (notlar.length) box.append(el('p', 'sub', notlar.join(' ')));
