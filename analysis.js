@@ -326,6 +326,43 @@
     } catch (e) { return null; }
   }
 
+  /* ---------------- Altınkaynak: kendi sitesinde (Araçlar → Servisler) herkese açık yayımladığı JSON fiyat servisi ----------------
+     Altın: https://static.altinkaynak.com/public/Gold · Döviz: https://static.altinkaynak.com/public/Currency
+     Kayıtlar: Kod, Aciklama, Alis, Satis, GuncellenmeZamani (sayılar "6.523,87" biçiminde olabilir). Biçim tanınmazsa hata yazılır,
+     fiyat uydurulmaz. */
+  var AK_URL = { altin: 'https://static.altinkaynak.com/public/Gold', doviz: 'https://static.altinkaynak.com/public/Currency' };
+  function akSayi(v) {
+    if (typeof v === 'number') return v;
+    var t = String(v == null ? '' : v).replace(/\s/g, '');
+    if (!t) return NaN;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');      // 6.523,87
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');          // 6.523 (küsuratsız, binlik noktalı)
+    return parseFloat(t);
+  }
+  function akListe(body) {
+    var j = JSON.parse(body), arr = Array.isArray(j) ? j : (j && (j.Data || j.data || j.Kurlar || j.result));
+    if (arr && !Array.isArray(arr) && typeof arr === 'object') arr = Object.keys(arr).map(function (k) { return arr[k]; });
+    if (!Array.isArray(arr)) return [];
+    return arr.map(function (x) {
+      x = x || {};
+      var kod = x.Kod != null ? x.Kod : (x.kod != null ? x.kod : x.Code), ad = x.Aciklama || x.aciklama || x.Adi || x.Name || kod;
+      var z = String(x.GuncellenmeZamani || x.guncellenmeZamani || x.Tarih || x.UpdateTime || '');
+      return { kod: String(kod == null ? '' : kod), ad: String(ad == null ? '' : ad), alis: akSayi(x.Alis != null ? x.Alis : x.alis), satis: akSayi(x.Satis != null ? x.Satis : x.satis),
+        saat: (z.match(/(\d{1,2}:\d{2})/) || [])[1] || '', zaman: z };
+    }).filter(function (x) { return x.kod && isNum(x.alis) && isNum(x.satis) && x.alis > 0 && x.satis > 0; });
+  }
+  async function altinkaynak() {
+    var out = { kaynak: 'Altınkaynak', site: 'altinkaynak.com' };
+    var r = await Promise.all([get(AK_URL.altin, 15000), get(AK_URL.doviz, 15000)]);
+    [['altin', r[0]], ['doviz', r[1]]].forEach(function (x) {
+      var res = x[1];
+      if (res.status !== 200) { out[x[0] + 'Hata'] = res.status ? 'HTTP ' + res.status : 'bağlantı kurulamadı'; return; }
+      try { out[x[0]] = akListe(res.body); } catch (e) { out[x[0]] = []; }
+      if (!out[x[0]].length) out[x[0] + 'Hata'] = 'veri biçimi tanınmadı';
+    });
+    return out;
+  }
+
   /* ---------------- TCMB gösterge kuru (yedek kaynak; günde bir kez yayımlanır) ---------------- */
   async function tcmbKur() {
     var r = await get('https://www.tcmb.gov.tr/kurlar/today.xml', 15000);
@@ -483,14 +520,15 @@
   var LAST = 'gmi-yerel-veri';
   async function run(onProgress) {
     if (!ENG) throw new Error('teknik motor yüklenemedi');
-    var ns = nowSec(), errs = [], done = 0, total = ASSETS.length + 4;
+    var ns = nowSec(), errs = [], done = 0, total = ASSETS.length + 5;
     var prog = function (msg) { if (onProgress) onProgress(++done, total, msg); };
     var S = {};
     var extras = Promise.all([
       truncgil().then(function (x) { prog('Truncgil'); return x; }),
       (NATIVE ? news() : Promise.resolve(null)).then(function (x) { prog('haberler'); return x; }).catch(function () { return null; }),
       (NATIVE ? calendar() : Promise.resolve(null)).then(function (x) { prog('takvim'); return x; }).catch(function () { return null; }),
-      spotMetals().then(function (x) { prog('spot ons'); return x; }).catch(function () { return null; })
+      spotMetals().then(function (x) { prog('spot ons'); return x; }).catch(function () { return null; }),
+      altinkaynak().then(function (x) { prog('Altınkaynak'); return x; }).catch(function () { return { kaynak: 'Altınkaynak', altinHata: 'alınamadı', dovizHata: 'alınamadı' }; })
     ]);
     await pool(ASSETS, 4, async function (a) {
       var d = await series(a[1], 'd'), h = null;
@@ -499,7 +537,8 @@
       S[a[0]] = { d: d, h: h };
       prog(A[a[0]].name);
     });
-    var ex = await extras, TG = ex[0], NEWS = ex[1], CAL = ex[2], SP = ex[3];
+    var ex = await extras, TG = ex[0], NEWS = ex[1], CAL = ex[2], SP = ex[3], AK = ex[4];
+    if (AK && AK.altinHata && AK.dovizHata) errs.push('Altınkaynak fiyatları alınamadı (' + AK.altinHata + ')');
     if (!TG) errs.push('Truncgil (yerel altın) alınamadı');
     if (!SP) errs.push('Spot ons (gold-api.com) alınamadı');
 
@@ -659,6 +698,7 @@
       }),
       spot: SP,
       local: TG || null,
+      ak: AK || null,
       errors: errs
     };
     lsSet(LAST, data);

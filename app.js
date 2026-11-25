@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var CFG = window.GMI_CONFIG || {};
-  var VERSION = '2.6.2';
+  var VERSION = '2.7.0';
   var NATIVE = window.GMI_NATIVE || null;
   var GA = window.GMIA || null;
   var USE_PHONE = !!(NATIVE && GA);
@@ -104,7 +104,7 @@
         } catch (e) { /* yok say */ }
       }, 1200);
     }
-    renderHeader(); renderStrip(); renderMarketYorum(); renderAlerts(); renderPrices(); renderGold(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
+    renderHeader(); renderStrip(); renderMarketYorum(); renderAlerts(); renderPrices(); renderGold(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
     try { document.dispatchEvent(new CustomEvent('gmi:data')); } catch (e) { /* yok say */ }
   }
 
@@ -334,7 +334,8 @@
       var diff = r.metric === 'THEO' ? 'referans (vadeli ons ile)' : (r.metric === 'THEO_SPOT' ? 'vadeli ons ile hesaplanandan fark ' + pct(r.diff_ask_pct)
         : 'teorikten fark ' + pct(r.diff_bid_pct) + (r.diff_ask_pct != null ? ' / ' + pct(r.diff_ask_pct) : ''));
       c.append(el('div', 'pchg flat', diff));
-      c.append(el('div', 'pmeta', (r.time || '') + (r.spread_pct != null ? ' · alış-satış farkı %' + num(r.spread_pct, 2) : '')));
+      var kay = r.source ? String(r.source).split(';')[0] : '';
+      c.append(el('div', 'pmeta', (kay && String(r.label || '').indexOf(kay) < 0 ? kay + ' · ' : '') + (r.time || '') + (r.spread_pct != null ? ' · alış-satış farkı %' + num(r.spread_pct, 2) : '')));
       if (r.metric === 'RETAIL' && r.spread_pct != null && r.spread_pct < 0.2) c.append(el('div', 'pmeta', 'Serbest piyasa (toptan) fiyatı; banka ve kuyumcu farkı daha geniştir.'));
       cards.append(c);
     });
@@ -356,6 +357,115 @@
         gl.append(tr);
       });
     }
+  }
+
+  /* ---------- Kaynaklara göre fiyatlar: her satırda alındığı sitenin adı ----------
+     Truncgil: serbest piyasa (finans.truncgil.com). Altınkaynak: kendi yayımladığı herkese açık fiyat servisi.
+     Harem Altın'ın herkese açık bir veri servisi yok; canlı fiyat sayfası verisini yalnız kendi sitesine açık bir bağlantıdan alıyor. */
+  var KAYNAK_URUN = [
+    // [ürün, Truncgil anahtarı, Altınkaynak kodu, Altınkaynak ürün adı kalıbı, liste]
+    ['Gram altın', 'gram', 'GA', /^gram alt[ıi]n$/i, 'altin'],
+    ['Has altın (toptan)', 'has', 'HH_T', /has/i, 'altin'],
+    ['Çeyrek', 'ceyrek', 'PC', /^çeyrek/i, 'altin'],
+    ['Yarım', 'yarim', 'PY', /^yarım/i, 'altin'],
+    ['Tam', 'tam', 'PT', /^tam/i, 'altin'],
+    ['Ata / Cumhuriyet', 'ata', 'PA', /^(ata|cumhuriyet)(?!.*(beşli|5'li|5 li))/i, 'altin'],
+    ['Dolar', 'usd', 'USD', /dolar/i, 'doviz'],
+    ['Euro', 'eur', 'EUR', /^euro/i, 'doviz']
+  ];
+  function akBul(liste, kod, re) {
+    if (!liste || !liste.length) return null;
+    var k = liste.filter(function (x) { return x.kod === kod; })[0];
+    if (k && (!k.ad || k.ad === k.kod || re.test(k.ad))) return k;      // kod tutuyor; ürün adı varsa o da tutmalı
+    return liste.filter(function (x) { return re.test(x.ad) && !/eski/i.test(x.ad); })[0] || null;
+  }
+  // Altınkaynak listesinin ölçeği doğru mu: gram altın ve dolar/euro, elimizdeki başka bir kaynakla (%25 içinde) uyuşmalı.
+  // Servis biçimini değiştirirse (ör. sayılar başka biçimde gelirse) yanlış fiyat göstermek yerine liste gizlenir.
+  function isNum(x) { return typeof x === 'number' && isFinite(x); }
+  function akDogrula(AK, TG) {
+    var fiyat = function (k) { var r = rows('prices').filter(function (x) { return x.key === k; })[0]; return r && isNum(r.value) ? r.value : null; };
+    var theo = (rows('gold').filter(function (r) { return r.metric === 'THEO'; })[0] || {}).value;
+    function oran(liste, kod, re, ref) { var x = akBul(liste, kod, re); return x && isNum(ref) && ref > 0 ? x.satis / ref : null; }
+    var a = oran(AK.altin, 'GA', /^gram alt[ıi]n$/i, TG && TG.gram ? TG.gram[1] : theo);
+    var d = [oran(AK.doviz, 'USD', /dolar/i, TG && TG.usd ? TG.usd[1] : fiyat('USDTRY')), oran(AK.doviz, 'EUR', /^euro/i, TG && TG.eur ? TG.eur[1] : fiyat('EURTRY'))]
+      .filter(function (x) { return x != null; });
+    var tut = function (r) { return Math.abs(r - 1) <= 0.25; };
+    return { altin: a == null ? null : tut(a), doviz: d.length ? d.every(tut) : null };
+  }
+  function renderKaynaklar() {
+    var box = $('kaynaklar');
+    if (!box) return;
+    clear(box);
+    var D = state.data || {}, TG = D.local, AK0 = D.ak, telefonda = !!NATIVE, AK = null, gecersiz = [];
+    if (AK0) {
+      var dg = akDogrula(AK0, TG);
+      AK = { altin: dg.altin === false ? [] : AK0.altin, doviz: dg.doviz === false ? [] : AK0.doviz, altinHata: AK0.altinHata, dovizHata: AK0.dovizHata, dogrulanamadi: dg.altin === null && dg.doviz === null };
+      if (dg.altin === false) gecersiz.push('altın');
+      if (dg.doviz === false) gecersiz.push('döviz');
+    }
+    if (!TG && !AK) { box.append(el('p', 'sub', telefonda ? 'Kaynaklardan fiyat alınamadı.' : 'Kuyumcu ve döviz bürosu fiyatları Android uygulamasında, veriler telefona çekilince görünür.')); return; }
+    var tbl = el('table', 'tbl kaynak-tbl'), th = el('thead'), hr = el('tr'), tb = el('tbody'), supheli = [];
+    ['Ürün', 'Kaynak', 'Alış', 'Satış'].forEach(function (x) { hr.append(el('th', null, x)); });
+    th.append(hr); tbl.append(th, tb);
+    KAYNAK_URUN.forEach(function (u) {
+      var dp = u[4] === 'doviz' ? 4 : 2, satirlar = [], tg = TG && TG[u[1]], ak = AK && akBul(AK[u[4]], u[2], u[3]);
+      if (tg) satirlar.push({ kaynak: 'Truncgil', alis: tg[0], satis: tg[1], saat: TG.time });
+      if (ak) {
+        // biçim değişirse yanlış sayı göstermemek için: serbest piyasadan çok uzaksa gösterilmez
+        if (tg && Math.abs(ak.satis / tg[1] - 1) > 0.25) supheli.push(ak.ad || u[0]);
+        else satirlar.push({ kaynak: 'Altınkaynak', alis: ak.alis, satis: ak.satis, saat: ak.saat, ad: ak.ad && ak.ad !== ak.kod ? ak.ad : '', fark: tg ? 100 * (ak.satis / tg[1] - 1) : null });
+      }
+      satirlar.forEach(function (r, i) {
+        var tr = el('tr', i === 0 ? 'kaynak-ilk' : null);
+        var c0 = el('td', 'kaynak-urun', i === 0 ? u[0] : '');
+        var c1 = el('td', 'kaynak-ad'); c1.append(el('span', null, r.kaynak));
+        var alt = [r.ad, r.saat].filter(Boolean).join(' · ');
+        if (alt) c1.append(el('span', 'kaynak-not', alt));
+        var c3 = el('td', null, num(r.satis, dp));
+        if (r.fark != null) c3.append(el('span', 'kaynak-not', (r.fark >= 0 ? '+' : '−') + '%' + num(Math.abs(r.fark), 1)));
+        tr.append(c0, c1, td(num(r.alis, dp)), c3);
+        tb.append(tr);
+      });
+    });
+    if (tb.children.length) { var tw = el('div', 'tw'); tw.append(tbl); box.append(tw); }
+    var notlar = [];
+    if (tb.querySelector('.kaynak-not')) notlar.push('Altınkaynak satırındaki yüzde, satış fiyatının Truncgil (serbest piyasa) satışından farkıdır.');
+    if (supheli.length) notlar.push('Altınkaynak verisinde beklenmedik değer (' + supheli.join(', ') + '): serbest piyasadan %25\'ten fazla farklı olduğu için gösterilmedi; servis biçimini değiştirmiş olabilir.');
+    if (gecersiz.length) notlar.push('Altınkaynak ' + gecersiz.join(' ve ') + ' fiyatları gösterilmedi: değerler diğer kaynaklarla uyuşmuyor (%25\'ten fazla fark); servis biçimini değiştirmiş olabilir.');
+    if (notlar.length) box.append(el('p', 'sub', notlar.join(' ')));
+    // Altınkaynak: durum ve tüm ürünler
+    var akKart = el('div', 'card kaynak-kart');
+    akKart.append(el('div', 'pname', 'Altınkaynak (altinkaynak.com)'));
+    if (!AK) akKart.append(el('p', 'sub', telefonda ? 'Altınkaynak fiyatları bu yenilemede alınamadı.' : 'Android uygulamasında alınır.'));
+    else {
+      var durum = [];
+      if (AK.altin && AK.altin.length) durum.push(AK.altin.length + ' altın ürünü');
+      if (AK.doviz && AK.doviz.length) durum.push(AK.doviz.length + ' döviz');
+      if (gecersiz.length) durum.push(gecersiz.join(' ve ') + ' fiyatları diğer kaynaklarla uyuşmadığı için gizlendi');
+      if (AK.altinHata) durum.push('altın fiyatları alınamadı (' + AK.altinHata + ')');
+      if (AK.dovizHata) durum.push('döviz fiyatları alınamadı (' + AK.dovizHata + ')');
+      akKart.append(el('p', 'sub', 'Altınkaynak\'ın kendi sitesinde herkese açık yayımladığı fiyat servisinden: ' + durum.join(', ') + '.' +
+        (AK.dogrulanamadi && ((AK.altin && AK.altin.length) || (AK.doviz && AK.doviz.length)) ? ' Karşılaştırılacak başka kaynak olmadığı için değerlerin doğruluğu denetlenemedi.' : '')));
+      if (AK.altin && AK.altin.length) {
+        var det = el('details', 'kaynak-tum'), sm = el('summary', null, 'Altınkaynak\'ın tüm altın fiyatları');
+        var t2 = el('table', 'tbl'), b2 = el('tbody');
+        var h2 = el('tr'); ['Ürün', 'Alış', 'Satış'].forEach(function (x) { h2.append(el('th', null, x)); }); var th2 = el('thead'); th2.append(h2); t2.append(th2);
+        AK.altin.forEach(function (x) {
+          var tr = el('tr'), c = el('td', 'kaynak-ad'); c.append(el('span', null, x.ad || x.kod));
+          if (x.saat) c.append(el('span', 'kaynak-not', x.saat));
+          tr.append(c, td(num(x.alis, 2)), td(num(x.satis, 2))); b2.append(tr);
+        });
+        t2.append(b2); var tw2 = el('div', 'tw'); tw2.append(t2); det.append(sm, tw2); akKart.append(det);
+      }
+    }
+    var r1 = el('div', 'btn-row'); r1.append(extLink('https://www.altinkaynak.com/canli-kurlar/altin', 'Altınkaynak\'ta aç')); akKart.append(r1);
+    box.append(akKart);
+    // Harem Altın: herkese açık veri servisi yok
+    var hk = el('div', 'card kaynak-kart');
+    hk.append(el('div', 'pname', 'Harem Altın (haremaltin.com)'));
+    hk.append(el('p', 'sub', 'Fiyatları uygulamaya otomatik alınamıyor: Harem Altın\'ın herkese açık bir veri servisi yok, canlı fiyat sayfası verisini yalnız kendi sitesine açık bir bağlantıdan alıyor. Harem\'in fiyatlarına düğmeyle sitesinden bakabilirsin.'));
+    var r2 = el('div', 'btn-row'); r2.append(extLink('https://canlipiyasalar.haremaltin.com/', 'Harem Altın\'da aç')); hk.append(r2);
+    box.append(hk);
   }
 
   function svgEl(tag, attrs) {

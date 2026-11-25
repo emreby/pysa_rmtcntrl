@@ -356,3 +356,12 @@ details.bk-ekle > summary { font-weight: 650; cursor: pointer; }
 .df-form { margin-top: 10px; }
 .df-ozet { margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .df-oz-satir { font-size: 13.5px; }
+
+/* kaynaklara göre fiyatlar */
+.kaynak-tbl td { vertical-align: top; }
+.kaynak-tbl tr.kaynak-ilk td { border-top: 1px solid var(--line); }
+.kaynak-tbl .kaynak-urun { font-weight: 600; white-space: nowrap; text-align: left; }
+.kaynak-tbl .kaynak-ad { text-align: left; white-space: normal; }
+.kaynak-not { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.kaynak-kart { margin-top: 10px; }
+.kaynak-tum > summary { cursor: pointer; font-size: 13px; margin: 6px 0; }
