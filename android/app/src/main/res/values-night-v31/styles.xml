@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12 ve sonrası: sistem açılış ekranı (kadife zemin, altın yıldız) -->
+    <!-- Android 12 ve sonrası: sistem açılış ekranı (kadife zemin, altın EB damgası) -->
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/acilis</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
