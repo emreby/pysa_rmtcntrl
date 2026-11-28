@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kuyumcu vitrini kadifesi ve pano altını: simge, açılış ekranı, bildirim rengi -->
+    <color name="kadife">#12392F</color>
+    <color name="pano_altin">#E8C36A</color>
+</resources>

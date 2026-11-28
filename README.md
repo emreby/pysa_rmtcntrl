@@ -4,7 +4,15 @@ Kişisel piyasa takip uygulaması: altın, döviz, emtia, borsalar ve faiz. Ara�
 
 ## Android uygulaması (asıl sürüm)
 
-İndirme: [gmi-piyasa.apk](https://github.com/emreby/pysa_rmtcntrl/releases/download/uygulama/gmi-piyasa.apk) (her değişiklikte GitHub'da otomatik derlenir; sürüm sayfası: Releases → "uygulama").
+İndirme: [gmi-piyasa.apk](https://github.com/emreby/pysa_rmtcntrl/releases/download/uygulama/gmi-piyasa.apk) (her değişiklikte GitHub'da otomatik derlenir; sürüm sayfası: Releases → "uygulama"). `yeni-tasarim` dalındaki deneme derlemeleri ayrı yayımlanır: Releases → "uygulama-deneme" (aynı imza; eski sürümün üstüne kurulur).
+
+### 3.0: yeni tasarım
+- **Beş bölüm:** Özet, Piyasalar, Altın (Fiyatlar, Seviyeler, Kuyumcular), Portföy (Birikimim, Alarmlar, Düzenli alım), Analiz (Eğilimler, Gündem, Karne). 2.x adresleri (`#birikim`, `#karne` …) yeni yerlerine gider.
+- **Özet:** kuyumcu panosu biçiminde gram, çeyrek, dolar ve euro alış-satış (Truncgil; yoksa teorik gram ve Yahoo kuru, "teorik" / "Yahoo kuru" diye yazılır), izlediklerin (yıldızla eklenir), birikim, alarm, eğilim ve sıradaki veri kartları, uyarılar, gündem.
+- **Piyasalar:** gruplu fiyat listesi; her satırda kaynak, saat, gecikme, son 30 günün mini grafiği ve değişim. **BIST hisseleri** (arama: Yahoo Finance; izleme listesi; sık izlenen hisselerden ekleme) ve **kripto paralar** (12 büyük kripto, TL karşılığı; aramayla ekleme). Fiyatlar Yahoo Finance'ten: BIST ≈15 dk gecikmeli, kripto anlık. Liste yalnız telefonda.
+- **Varlık sayfası:** büyük fiyat, değişim, eğilim etiketi, kaynak ve saat; grafik (zaman dilimi ve aralık tek satırda, katmanlar grafiğin altında); günlük/kısa vade skoru, RSI, trend, destek/direnç, 52 hafta aralığı; yıldız (izlediklerin) ve zil (fiyat alarmı; hisse ve kriptoda da, arka planda `Y:SEMBOL` olarak kontrol edilir). Hisse ve kriptonun grafik ve analizi sayfa açılınca telefonda hesaplanır.
+- **Görünüm:** Lora (başlıklar), Inter ve Inter Display (arayüz ve rakamlar, tablo rakamı) uygulamaya gömülü (`fonts/`, SIL OFL 1.1); İznik kobaltı, kuyumcu kadifesi ve eski altın; açık, koyu ve otomatik tema (Ayarlar → Görünüm). Yeni simge (Selçuklu yıldızı ve yükselen çizgi), Android 12+ açılış ekranı, tek renkli simge; durum ve gezinme çubukları temaya uyar (kenardan kenara; klavye açılınca sayfa klavyenin üstünde kalır).
+- **İlk açılış tanıtımı** (Ayarlar → Hakkında'dan yeniden açılır). Yedek dosyası izlediklerini, hisse listesini ve temayı da içerir.
 
 - **Veri ve analiz telefonda:** Uygulama açılınca fiyatları ve grafik verisini doğrudan telefondan çeker (Yahoo Finance, Truncgil, Google Haberler başlıkları, Forex Factory takvimi). Göstergeler, destek/direnç ve sinyaller telefonda hesaplanır. Bilgisayar gerekmez.
 - **Teknik grafikler:** Mum grafiği, SMA 20/50/200, Bollinger bandı, destek/direnç çizgileri, RSI ve MACD; günlük, 4 saatlik ve 1 saatlik. Açılıp kapanabilen katmanlar: destek/direnç bölgeleri, trend çizgileri, formasyonlar (ikili tepe/dip, OBO/TOBO, üçgenler, takozlar, dikdörtgen, kanallar, bayraklar; hedef ve bozulma seviyesiyle), mum formasyonları, Fibonacci ve RSI/MACD uyumsuzlukları. İki parmakla büyütülüp küçültülür, tek parmakla sağa-sola kaydırılır (geçmişe gidilir); −/+ düğmeleri, çift dokunma ya da ⟲ ile sıfırlanır; dokununca o mumun değerleri, basılı tutup gezdirince sırayla değerler görünür. Tam ekran düğmesi grafiği yatay ve tam ekranda açar; Android geri tuşu önce tam ekrandan, sonra açık pencerelerden çıkar.
@@ -30,7 +38,7 @@ Kişisel piyasa takip uygulaması: altın, döviz, emtia, borsalar ve faiz. Ara�
 1. Telefonda APK bağlantısını açıp dosyayı indirin.
 2. Açın; "bilinmeyen kaynaklardan yükleme" izni istenirse bu kez için izin verin ve **Yükle**'ye dokunun.
 3. Uygulama bildirim izni ister; izin verin.
-4. ⚙ Ayarlar → **Pil kısıtlamasını kaldır** → GMI Piyasa için "Kısıtlama yok" (bazı telefonlarda arka plan kontrolü için gerekir).
+4. Ayarlar (sağ üstteki çark) → **Pil kısıtlamasını kaldır** → GMI Piyasa için "Kısıtlama yok" (bazı telefonlarda arka plan kontrolü için gerekir).
 
 ## Web sürümü
 
@@ -50,6 +58,8 @@ https://emreby.github.io/pysa_rmtcntrl/ — `data/app_data.json` dosyasını oku
 - `alarm.js`: fiyat alarmları
 - `defter.js`: kuyumcu fiyat defteri
 - `yedek.js`: yedek alma ve geri yükleme
+- `varliklar.js`: BIST hisseleri ve kripto paralar (izleme listesi, arama, fiyat, varlık sayfası)
+- `fonts/`: gömülü yazı tipleri ve lisansı (OFL.txt)
 - `engine/ta_engine.js`: gösterge motoru
 - `android/`: Android kabuğu ve arka plan kontrolü (WorkManager)
 - `.github/workflows/android.yml`: APK derleme ve yayınlama

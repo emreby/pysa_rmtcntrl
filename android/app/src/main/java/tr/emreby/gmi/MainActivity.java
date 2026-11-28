@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,7 +16,12 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
@@ -32,13 +38,37 @@ public class MainActivity extends Activity {
     private String geoOrigin;
     private ValueCallback<Uri[]> fileCallback;
     private String pendingSave;
+    /** Sistem çubuklarının yüksekliği (CSS pikseli); arayüz üst çubuğu ve alt gezinmeyi bunlar kadar içeri alır. */
+    int ustDp = 0, altDp = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
-        setContentView(web);
+        // Açılışta beyaz parlama olmasın: arayüz boyanana kadar açılış ekranının kadife rengi
+        web.setBackgroundColor(0xFF12392F);
+        // WebView bir kabın içinde: klavye ve yan çubuk boşlukları kabın iç boşluğuyla verilir (WebView kendi boşluğunu yok sayabilir)
+        FrameLayout kap = new FrameLayout(this);
+        kap.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(kap);
+        // Kenardan kenara: üst çubuk ve alt gezinme arayüzün kendi renklerini sistem çubuklarının arkasına uzatır.
+        // Klavye açılınca WebView klavyenin üstünde kalacak kadar küçülür (alt boşluk).
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        ViewCompat.setOnApplyWindowInsetsListener(kap, (v, ins) -> {
+            Insets bars = ins.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = ins.getInsets(WindowInsetsCompat.Type.ime());
+            boolean klavye = ins.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0;
+            v.setPadding(bars.left, 0, bars.right, klavye ? Math.max(ime.bottom, bars.bottom) : 0);
+            float d = getResources().getDisplayMetrics().density;
+            ustDp = Math.round(bars.top / d);
+            altDp = klavye ? 0 : Math.round(bars.bottom / d);
+            web.evaluateJavascript("window.__gmiInsets&&window.__gmiInsets(" + ustDp + "," + altDp + ")", null);
+            return WindowInsetsCompat.CONSUMED;
+        });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

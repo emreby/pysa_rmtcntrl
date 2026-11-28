@@ -224,6 +224,32 @@ public class Bridge {
         });
     }
 
+    /** Sistem çubuklarının yüksekliği (CSS pikseli): {"ust":24,"alt":48}. Arayüz açılırken okunur, sonra __gmiInsets ile güncellenir. */
+    @JavascriptInterface
+    public String insets() {
+        if (act instanceof MainActivity) {
+            MainActivity m = (MainActivity) act;
+            return "{\"ust\":" + m.ustDp + ",\"alt\":" + m.altDp + "}";
+        }
+        return "{\"ust\":0,\"alt\":0}";
+    }
+
+    /** Arayüz teması değişince: pencere zemini ve sistem çubuğu simgelerinin rengi (açık temada koyu simgeler). */
+    @JavascriptInterface
+    public void temaRenk(final String bg, final String panel, final boolean acik) {
+        main.post(() -> {
+            try {
+                int c = android.graphics.Color.parseColor(bg.trim());
+                act.getWindow().getDecorView().setBackgroundColor(c);
+                web.setBackgroundColor(c);
+                WindowInsetsControllerCompat w = WindowCompat.getInsetsController(act.getWindow(), act.getWindow().getDecorView());
+                w.setAppearanceLightStatusBars(acik);
+                w.setAppearanceLightNavigationBars(acik);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     /* ---------- bildirim kontrol listesi ---------- */
 
     /** Bildirimlerin gelmesi için gerekenlerin durumu (ayarlar ekranındaki kontrol listesi). */

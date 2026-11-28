@@ -353,7 +353,10 @@ public class CheckWorker extends Worker {
             case "BIST": yahooPrice(px, "XU100.IS", false, r); break;
             case "BTC": yahooPrice(px, "BTC-USD", false, r); break;
             case "BRENT": yahooPrice(px, "BZ=F", false, r); break;
-            default: break;
+            default:
+                // İzleme listesinden BIST hissesi ya da kripto para: "Y:THYAO.IS", "Y:ETH-USD"
+                if (asset.startsWith("Y:") && asset.length() > 2) yahooPrice(px, asset.substring(2), false, r);
+                break;
         }
         return r;
     }

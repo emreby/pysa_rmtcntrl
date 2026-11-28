@@ -2,13 +2,13 @@ name: Android uygulaması
 # Arayüz ya da Android kodu değişince APK'yı derler ve "uygulama" sürümüne yükler.
 on:
   push:
-    branches: [main]
-    paths: ['android/**', 'index.html', 'app.js', 'app.css', 'analysis.js', 'chart.js', 'yorum.js', 'formasyon.js', 'tahmin.js', 'iller.js', 'yakin.js', 'birikim.js', 'alarm.js', 'defter.js', 'yedek.js', 'config.js', 'engine/ta_engine.js', 'icons/**', '.github/workflows/android.yml']
+    branches: [main, yeni-tasarim]
+    paths: ['android/**', 'index.html', 'app.js', 'app.css', 'analysis.js', 'chart.js', 'yorum.js', 'formasyon.js', 'tahmin.js', 'iller.js', 'yakin.js', 'birikim.js', 'alarm.js', 'defter.js', 'yedek.js', 'varliklar.js', 'config.js', 'engine/ta_engine.js', 'icons/**', 'fonts/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: android
+  group: android-${{ github.ref_name }}
   cancel-in-progress: true
 jobs:
   apk:
@@ -26,9 +26,10 @@ jobs:
       - name: Arayüz dosyalarını uygulamaya kopyala
         run: |
           W=android/app/src/main/assets/www
-          rm -rf "$W" && mkdir -p "$W/engine" "$W/icons" "$W/data"
+          rm -rf "$W" && mkdir -p "$W/engine" "$W/icons" "$W/data" "$W/fonts"
           cp index.html app.js app.css config.js "$W/"
-          for f in analysis.js chart.js yorum.js formasyon.js tahmin.js iller.js yakin.js birikim.js alarm.js defter.js yedek.js; do if [ -f "$f" ]; then cp "$f" "$W/"; fi; done
+          for f in analysis.js chart.js yorum.js formasyon.js tahmin.js iller.js yakin.js birikim.js alarm.js defter.js yedek.js varliklar.js; do if [ -f "$f" ]; then cp "$f" "$W/"; fi; done
+          cp fonts/* "$W/fonts/"
           cp engine/ta_engine.js "$W/engine/"
           cp icons/*.png "$W/icons/"
           cp data/app_data.json "$W/data/" || true
@@ -39,8 +40,13 @@ jobs:
         with:
           path: ~/.gmi-imza
           key: gmi-imza-v1
+      - name: Deneme dalında anahtar yoksa dur
+        if: steps.imza.outputs.cache-hit != 'true' && github.ref_name != 'main'
+        run: |
+          echo "İmza anahtarı önbellekte bulunamadı; deneme dalında yeni anahtar oluşturulmaz (APK eski sürümün üstüne kurulamazdı)."
+          exit 1
       - name: İmza anahtarı yoksa oluştur
-        if: steps.imza.outputs.cache-hit != 'true'
+        if: steps.imza.outputs.cache-hit != 'true' && github.ref_name == 'main'
         run: |
           mkdir -p ~/.gmi-imza
           P=$(openssl rand -hex 16); printf '%s' "$P" > ~/.gmi-imza/pass
@@ -56,11 +62,13 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk gmi-piyasa.apk
           ls -la gmi-piyasa.apk
-          T="GMI Piyasa (Android) 2.0.${{ github.run_number }}"
-          N="Son derleme: $(TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M') TSİ · ${GITHUB_SHA::7}"
-          if gh release view uygulama > /dev/null 2>&1; then
-            gh release upload uygulama gmi-piyasa.apk --clobber
-            gh release edit uygulama --title "$T" --notes "$N"
+          # main → herkesin indirdiği "uygulama" sürümü; deneme dalı → ayrı "uygulama-deneme" (ön sürüm)
+          if [ "$GITHUB_REF_NAME" = "main" ]; then TAG=uygulama; T="GMI Piyasa (Android) 3.0.${{ github.run_number }}"; ON=""
+          else TAG=uygulama-deneme; T="GMI Piyasa deneme (Android) 3.0.${{ github.run_number }}"; ON="--prerelease"; fi
+          N="Son derleme: $(TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M') TSİ · ${GITHUB_REF_NAME} · ${GITHUB_SHA::7}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" gmi-piyasa.apk --clobber
+            gh release edit "$TAG" --title "$T" --notes "$N"
           else
-            gh release create uygulama gmi-piyasa.apk --title "$T" --notes "$N"
+            gh release create "$TAG" gmi-piyasa.apk --title "$T" --notes "$N" --target "$GITHUB_SHA" $ON
           fi

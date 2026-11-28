@@ -102,7 +102,7 @@
   }
 
   function ipucu() {
-    var k = $('al-varlik').value, alan = $('al-alan').value, f = simdi(k, alan), V = A().VARLIK[k];
+    var k = $('al-varlik').value, alan = $('al-alan').value, f = simdi(k, alan), V = A().VARLIK[k] || {};
     $('al-alan-lbl').hidden = !yerel(k);
     $('al-simdi').textContent = f ? 'Şu an: ' + num(f.v, V.dp) + (V.birim ? ' ' + V.birim : '') + ' (' + f.src + (f.time ? ', ' + f.time : '') + ')' : 'Şu anki fiyat henüz alınmadı.';
     if (f) $('al-fiyat').placeholder = 'ör. ' + num(f.v, V.dp > 2 ? 2 : V.dp);
@@ -132,10 +132,38 @@
     render();
   }
 
+  // Seçenekler: altın, döviz, endeks; izleme listesindeki BIST hisseleri ve kripto paralar (Piyasalar sekmesi)
+  function secenekler() {
+    var sel = $('al-varlik'), secili = sel.value;
+    A().clear(sel);
+    var grup = function (ad, keys) {
+      var g = el('optgroup'); g.label = ad;
+      keys.forEach(function (k) { var V = A().VARLIK[k]; if (!V) return; var o = el('option', null, V.ad); o.value = k; g.append(o); });
+      if (g.children.length) sel.append(g);
+    };
+    grup('Altın, döviz ve endeksler', LISTE);
+    var dyn = window.GMIVARLIK ? GMIVARLIK.alarmVarliklar() : [];
+    grup('BIST hisseleri', dyn.filter(function (k) { return (A().VARLIK[k] || {}).grup === 'BIST hisseleri'; }));
+    grup('Kripto paralar', dyn.filter(function (k) { return (A().VARLIK[k] || {}).grup === 'Kripto'; }));
+    if (secili && A().VARLIK[secili]) sel.value = secili;
+  }
+  // Varlık sayfasındaki zil: varlığı seç, seviye kutusuna geç
+  function sec(k) {
+    var sel = $('al-varlik'); if (!sel) return;
+    if (!sel.querySelector('option[value="' + k.replace(/"/g, '') + '"]')) secenekler();
+    sel.value = k; ipucu();
+    var f = $('al-fiyat'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); }
+  }
+  // Özet ekranı için: bekleyen ve çalan alarm sayısı
+  function ozet() {
+    var l = liste(), h = hits(), bek = 0, cal = 0;
+    l.forEach(function (a) { if (h[a.id]) cal++; else if (a.on) bek++; });
+    return { adet: l.length, bekleyen: bek, calan: cal };
+  }
   function init() {
     if (!$('al-form') || !A()) return;
     var sel = $('al-varlik');
-    LISTE.forEach(function (k) { var o = el('option', null, A().VARLIK[k].ad); o.value = k; sel.append(o); });
+    secenekler();
     sel.addEventListener('change', ipucu);
     $('al-alan').addEventListener('change', ipucu);
     $('al-form').addEventListener('submit', kur);
@@ -143,7 +171,8 @@
     render();
     document.addEventListener('gmi:data', function () { kontrol(); ipucu(); render(); });
     document.addEventListener('gmi:resume', render);
+    document.addEventListener('gmi:varlik', function () { secenekler(); ipucu(); render(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.GMIALARM = { render: render, kontrol: kontrol, liste: liste };
+  window.GMIALARM = { render: render, kontrol: kontrol, liste: liste, ozet: ozet, sec: sec };
 })();

@@ -838,6 +838,53 @@
   }
   function techFor(key) { return MEM.tech[key] || null; }
 
+  /* ---------------- dinamik varlıklar: BIST hisseleri, kripto paralar ----------------
+     Kullanıcının izleme listesinden eklenir. Fiyat günlük seriden (2 yıl, günde bir tam; gün içinde son 5 gün eklenir),
+     grafik ve teknik analiz yalnız varlık sayfası açılınca hesaplanır. */
+  function addAsset(key, sym, o) {
+    o = o || {};
+    if (!A[key]) A[key] = { key: key, sym: sym, intra: o.intra ? 1 : 0, name: o.name || sym, group: o.group || 'Diğer', order: o.order || 90, unit: o.unit || '',
+      dp: o.dp != null ? o.dp : 2, lat: o.lat || '', sess: o.sess || null, dyn: true };
+    else if (o.name && A[key].dyn) A[key].name = o.name;
+    return A[key];
+  }
+  async function analyzeKey(key) {
+    var a = A[key];
+    if (!a) return { err: 'bilinmeyen varlık' };
+    if (!ENG) return { err: 'teknik motor yüklenemedi' };
+    var d = await series(a.sym, 'd'), h = null;
+    if (!d.bars) return { err: d.err || 'veri alınamadı' };
+    if (a.intra) { h = await series(a.sym, 'h'); if (!h.bars) h = null; }
+    MEM.series[key] = { d: d, h: h };
+    if (d.bars.length < 60) return { err: 'yeterli geçmiş veri yok (' + d.bars.length + ' gün)' };
+    var t;
+    try { t = analyzeAsset(key, a.sym, d, h, nowSec()); } catch (e) { return { err: 'hesaplanamadı (' + e.message + ')' }; }
+    MEM.tech[key] = t;
+    return { tech: t, stale: !!d.stale, err: d.err || null };
+  }
+  // Son fiyat ve önceki seans kapanışına göre değişim (günlük seriden; mini grafik için son 30 kapanış)
+  async function quote(sym) {
+    var d = await series(sym, 'd');
+    if (!d.bars || !d.bars.length) return { err: d.err || 'veri alınamadı' };
+    var m = d.meta || {}, b = d.bars, last = b[b.length - 1];
+    var px = isNum(m.regularMarketPrice) ? m.regularMarketPrice : last.c;
+    var prev = b.length > 1 ? b[b.length - 2].c : (isNum(m.chartPreviousClose) ? m.chartPreviousClose : null);
+    var t = isNum(m.regularMarketTime) ? m.regularMarketTime : last.t;
+    return { price: px, prev: prev, chg: prev ? 100 * (px / prev - 1) : null, time: trt(t), closes: b.slice(-30).map(function (x) { return x.c; }),
+      name: m.longName || m.shortName || '', currency: m.currency || '', stale: !!d.stale, err: d.err || null };
+  }
+  // Yahoo arama: hisse kodu ya da şirket adıyla
+  async function search(q) {
+    var r = await get('https://query2.finance.yahoo.com/v1/finance/search?q=' + encodeURIComponent(q) + '&quotesCount=12&newsCount=0&listsCount=0&lang=tr-TR&region=TR', 15000);
+    if (r.status !== 200) return { err: r.status ? 'HTTP ' + r.status : 'bağlantı kurulamadı' };
+    try {
+      var j = JSON.parse(r.body);
+      return { list: (j.quotes || []).filter(function (x) { return x && x.symbol; }).map(function (x) {
+        return { sym: String(x.symbol), ad: String(x.longname || x.shortname || x.symbol), tur: String(x.quoteType || ''), borsa: String(x.exchange || '') };
+      }) };
+    } catch (e) { return { err: 'yanıt biçimi tanınmadı' }; }
+  }
+
   window.GMIA = { get: get, chart: chart, native: !!NATIVE, run: run, cached: cached, seriesFor: seriesFor, techFor: techFor, signalStats: signalStats, assets: A, SIG_LABEL: SIG_LABEL, SIG_SHORT: SIG_SHORT,
-    backtest: backtest, backtestData: backtestData, btCode: btCode, btNet: btNet };
+    backtest: backtest, backtestData: backtestData, btCode: btCode, btNet: btNet, addAsset: addAsset, analyzeKey: analyzeKey, quote: quote, search: search, pool: pool };
 })();

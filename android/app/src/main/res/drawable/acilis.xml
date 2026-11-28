@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Açılış zemini (Android 11 ve öncesi için açılış ekranı; sonra WebView'in arkasında kalır) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/kadife" />
+    <item android:gravity="center" android:width="96dp" android:height="96dp" android:drawable="@drawable/ic_marka" />
+</layer-list>

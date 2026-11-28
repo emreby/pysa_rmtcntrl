@@ -13,7 +13,7 @@ android {
         minSdk 24
         targetSdk 35
         versionCode vc
-        versionName "2.0.${vc}"
+        versionName "3.0.${vc}"
     }
 
     // İmza anahtarı depoda tutulmaz: GitHub derlemesi anahtarı kendi önbelleğinde saklar (GMI_KEYSTORE).

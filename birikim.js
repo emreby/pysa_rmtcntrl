@@ -292,5 +292,18 @@
     document.addEventListener('gmi:data', render);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.GMIBIRIKIM = { render: render, hesap: hesap, tufe: tufe, seri: seri };
+  // Özet ekranı için: toplam bugünkü değer ve alış fiyatı girilen kayıtlarda kâr/zarar (birikim listesiyle aynı hesap)
+  function ozet() {
+    var l = liste();
+    if (!l.length) return null;
+    var top = 0, mal = 0, malDeger = 0, eksik = 0;
+    l.forEach(function (x) {
+      var bd = birimDeger(x.tur);
+      if (!bd) { eksik++; return; }
+      var d = bd.v * x.miktar; top += d;
+      if (x.maliyet) { mal += x.maliyet * x.miktar; malDeger += d; }
+    });
+    return { adet: l.length, top: top, eksik: eksik, kz: mal > 0 ? malDeger - mal : null, kzPct: mal > 0 ? 100 * (malDeger / mal - 1) : null };
+  }
+  window.GMIBIRIKIM = { render: render, hesap: hesap, tufe: tufe, seri: seri, ozet: ozet };
 })();

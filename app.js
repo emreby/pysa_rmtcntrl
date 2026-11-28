@@ -3,16 +3,21 @@
 (function () {
   'use strict';
   var CFG = window.GMI_CONFIG || {};
-  var VERSION = '2.7.1';
+  var VERSION = '3.0.0';
   var NATIVE = window.GMI_NATIVE || null;
   var GA = window.GMIA || null;
   var USE_PHONE = !!(NATIVE && GA);
   var SIG_CLS = { GAL: 'sg-gal', AL: 'sg-al', NOTR: 'sg-notr', SAT: 'sg-sat', GSAT: 'sg-gsat', VERI: 'sg-veri' };
-  var STRIP = ['GRAM', 'GOLD_FUT', 'SILVER_FUT', 'USDTRY', 'XU100', 'BTC'];
   var KATMAN_VARS = { sr: true, trend: true, form: true, koni: true, mum: true, fib: false };
   var chartState = { key: null, tf: 'G', span: 1, katman: (function () { try { return Object.assign({}, KATMAN_VARS, JSON.parse(localStorage.getItem('gmi-katman') || '{}')); } catch (e) { return Object.assign({}, KATMAN_VARS); } })() };
   var MON = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
-  var VIEWS = ['piyasa', 'altin', 'birikim', 'iller', 'teknik', 'gundem', 'karne'];
+  var VIEWS = ['ozet', 'piyasalar', 'altin', 'portfoy', 'analiz'];
+  var ALT = { piyasalar: ['tumu', 'emtia', 'doviz', 'borsa', 'hisse', 'kripto'], altin: ['fiyatlar', 'seviyeler', 'kuyumcu'], portfoy: ['birikim', 'alarm', 'duzenli'], analiz: ['egilim', 'gundem', 'karne'] };
+  var BASLIK = { ozet: 'Özet', piyasalar: 'Piyasalar', altin: 'Altın', portfoy: 'Portföy', analiz: 'Analiz' };
+  // 2.x adresleri (bildirimler, eski kısayollar) yeni bölümlere
+  var ESKI = { piyasa: 'piyasalar', birikim: 'portfoy/birikim', iller: 'altin/kuyumcu', teknik: 'analiz/egilim', gundem: 'analiz/gundem', karne: 'analiz/karne' };
+  var PZ_GRUP = { emtia: ['Altın ve metaller', 'Enerji ve emtia'], doviz: ['Döviz'], borsa: ['Borsalar', 'Faiz ve risk'] };
+  var sonAlt = {};
   var YZ = window.GMIYORUM || null;
   var state = { data: null, fetchedAt: 0, offline: false, loading: false, error: null };
   var installEvt = null;
@@ -28,7 +33,8 @@
     return f.format(v).replace('-', '−');
   }
   function sign(v) { return v > 0 ? '+' : (v < 0 ? '−' : ''); }
-  function pct(v, dp) { return (v == null || !isFinite(v)) ? '—' : sign(v) + '%' + num(Math.abs(v), dp == null ? 2 : dp); }
+  // İşaret, % ve rakam satır sonunda ayrılmasın (U+2060 kelime birleştirici)
+  function pct(v, dp) { return (v == null || !isFinite(v)) ? '—' : sign(v) + '\u2060%\u2060' + num(Math.abs(v), dp == null ? 2 : dp); }
   function bp(v) { return (v == null || !isFinite(v)) ? '—' : sign(v) + num(Math.abs(v), 1) + ' bp'; }
   function dir(v) { return (v == null || !isFinite(v) || Math.abs(v) < 0.005) ? 'flat' : (v > 0 ? 'up' : 'down'); }
   function when(s) {
@@ -104,16 +110,22 @@
         } catch (e) { /* yok say */ }
       }, 1200);
     }
-    renderHeader(); renderStrip(); renderMarketYorum(); renderAlerts(); renderPrices(); renderGold(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
+    renderHeader(); renderPano(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
     try { document.dispatchEvent(new CustomEvent('gmi:data')); } catch (e) { /* yok say */ }
   }
 
   function status() { return rows('status')[0] || {}; }
 
+  // Son güncellemeden bu yana geçen dakika (TSİ zaman damgasından)
+  function dakikaOnce(s) {
+    var t = Date.parse(String(s || '').slice(0, 16).replace(' ', 'T') + ':00+03:00');
+    return isFinite(t) ? (Date.now() - t) / 6e4 : null;
+  }
   function renderHeader() {
-    var s = status();
-    $('m-updated').textContent = 'Son güncelleme ' + when(s.updated_trt);
-    $('m-session').textContent = (s.session || '') + (s.next_session ? ' · Sonraki: ' + s.next_session : '');
+    var s = status(), mu = $('m-updated'), dk = dakikaOnce(s.updated_trt);
+    mu.textContent = 'Son güncelleme ' + when(s.updated_trt);
+    mu.classList.toggle('taze', dk != null && dk < 20); mu.classList.toggle('eski', dk != null && dk >= 60);
+    $('m-session').textContent = USE_PHONE ? '' : (s.session || '');
     $('summary').textContent = s.summary || '';
     var note = $('note');
     note.textContent = s.note || '';
@@ -279,7 +291,7 @@
 
   function renderAlerts() {
     var ul = clear($('alerts'));
-    var a = rows('alerts').slice(0, 8);
+    var a = rows('alerts').slice(0, 5);
     $('alerts-empty').hidden = a.length > 0;
     a.forEach(function (x) {
       var li = el('li', 'item' + (x.level === 'uyarı' ? ' warn' : ''));
@@ -299,55 +311,192 @@
     return t.split(/[;(]/)[0].trim() + (yedek ? ' (yedek)' : '');
   }
 
-  function priceCard(r) {
-    var c = el('div', 'card');
-    c.append(el('div', 'pname', r.name));
-    var v = el('div', 'pval');
-    if (r.bid != null || r.ask != null) {
-      v.className = 'pval pval-sm';
-      v.textContent = num(r.bid, r.dp) + ' / ' + num(r.ask, r.dp) + (r.unit ? ' ' + r.unit : '');
-    } else {
-      v.textContent = num(r.value, r.dp) + (r.unit ? ' ' + r.unit : '');
-    }
-    c.append(v);
-    if (r.key === 'US10Y' && r.chg_bp != null) c.append(el('div', 'pchg ' + dir(r.chg_bp), bp(r.chg_bp)));
-    else if (r.chg_pct != null) c.append(el('div', 'pchg ' + dir(r.chg_pct), pct(r.chg_pct)));
-    else if (r.bid != null) c.append(el('div', 'pchg flat', 'alış / satış'));
-    c.append(el('div', 'pmeta', (r.time || '') + ' · ' + (r.kind || '')));
-    var kk = kisaKaynak(r.source);
-    if (kk) c.append(el('div', 'pmeta', 'Kaynak: ' + kk));
-    return c;
+  // Fiyat satırının grafiği: yerel (Truncgil, TCMB) ve spot satırları en yakın seriye bağlanır
+  var GRAFIK = { GRAM_ALTIN_TEORIK: 'GRAM', GRAM_ALTIN_YEREL: 'GRAM', HAS_ALTIN_YEREL: 'GRAM', ONS_SPOT: 'GOLD_FUT', GUMUS_SPOT: 'SILVER_FUT',
+    USDTRY_YEREL: 'USDTRY', EURTRY_YEREL: 'EURTRY', USDTRY_TCMB: 'USDTRY', EURTRY_TCMB: 'EURTRY' };
+  function grafikAnahtar(k) { return GRAFIK[k] || k; }
+  function kapanislar(key) {
+    if (window.GMIVARLIK && GMIVARLIK.dinamik(key)) return GMIVARLIK.kapanislar(key);
+    var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, d = ser && ser.d;
+    return d && d.length > 2 ? d.slice(-30).map(function (b) { return b.c; }) : null;
   }
-
+  // Son 30 günün kapanışı; yön renkle değil değişim etiketiyle gösterilir (iki ayrı ölçü karışmasın)
+  function spark(c) {
+    var w = 64, h = 26, n = c.length, mn = Math.min.apply(null, c), mx = Math.max.apply(null, c), r = (mx - mn) || 1;
+    var pts = c.map(function (v, i) { return (1 + i * (w - 2) / (n - 1)).toFixed(1) + ',' + (h - 2 - (v - mn) / r * (h - 4)).toFixed(1); }).join(' ');
+    var sv = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, 'class': 'q-spark', 'aria-hidden': 'true' });
+    sv.append(svgEl('polyline', { points: pts, 'class': 'n' }));
+    return sv;
+  }
+  // Ortak fiyat satırı: ad, kaynak/saat, mini grafik, fiyat ve değişim
+  function qrow(o) {
+    var tik = !!o.onClick || !!o.duzen, b = el(tik ? 'button' : 'div', 'qrow' + (tik ? '' : ' yok'));
+    if (tik) b.type = 'button';
+    var sol = el('div'); sol.append(el('div', 'q-ad', o.ad));
+    [].concat(o.meta || []).forEach(function (m) { if (m) sol.append(el('div', 'q-meta', m)); });
+    b.append(sol);
+    if (o.duzen) { b.classList.add('duzen'); b.append(el('span', 'q-sil', 'Kaldır')); b.addEventListener('click', o.sil); return b; }
+    var yon = o.yon || 'flat';
+    if (o.closes && o.closes.length > 2) b.append(spark(o.closes)); else b.classList.add('spark-yok');
+    var sag = el('div', 'q-sag'), f = el('div', 'q-fiyat', o.fiyatTxt);
+    if (o.birim) f.append(el('small', null, o.birim));
+    sag.append(f);
+    if (o.chgTxt) sag.append(el('span', 'chgpill ' + yon, o.chgTxt));
+    b.append(sag);
+    if (o.onClick) b.addEventListener('click', o.onClick);
+    return b;
+  }
+  // Kısa kaynak adı: "Yahoo Finance (NY kapanışına göre)" → "Yahoo Finance"; yedek kaynaksa "(yedek)"
+  function kisaKaynak(s) {
+    if (!s) return '';
+    var t = String(s), yedek = /yedek/i.test(t);
+    if (/^hesap/i.test(t)) return yedek ? 'hesap (yedek kaynaklarla)' : 'hesap (Yahoo verisi)';
+    return t.split(/[;(]/)[0].trim() + (yedek ? ' (yedek)' : '');
+  }
+  function satirVerisi(r) {
+    var ikili = r.bid != null || r.ask != null, ch = r.key === 'US10Y' ? r.chg_bp : r.chg_pct, gk = grafikAnahtar(r.key);
+    var meta = [kisaKaynak(r.source), r.time, r.kind === 'hesap' ? '' : r.kind].filter(Boolean).join(', ');
+    if (ikili) meta += '; alış ' + num(r.bid, r.dp);
+    return { key: r.key, ad: r.name, meta: meta, fiyatTxt: num(ikili ? r.ask : r.value, r.dp), birim: ikili ? 'satış' : r.unit,
+      chgTxt: ch == null ? '' : (r.key === 'US10Y' ? bp(ch) : pct(ch)), yon: dir(ch), closes: kapanislar(gk),
+      onClick: GA && GA.assets && (GA.assets[gk] || gk === 'GRAM') ? function () { openChart(gk); } : null };
+  }
   function renderPrices() {
-    var box = clear($('prices'));
-    var groups = {}; var order = [];
+    var box = clear($('prices')), sub = sonAlt.piyasalar || 'tumu', izin = PZ_GRUP[sub];
+    var groups = {}, order = [];
     rows('prices').slice().sort(function (a, b) { return a.order - b.order; }).forEach(function (r) {
+      if (izin && izin.indexOf(r.group) < 0) return;
       if (!groups[r.group]) { groups[r.group] = []; order.push(r.group); }
       groups[r.group].push(r);
     });
+    if (!order.length) { box.append(el('p', 'sub', state.data ? 'Bu grupta gösterilecek fiyat yok.' : 'Fiyatlar yükleniyor…')); return; }
     order.forEach(function (g) {
-      box.append(el('div', 'grp', g));
-      var grid = el('div', 'grid');
-      groups[g].forEach(function (r) { grid.append(priceCard(r)); });
-      box.append(grid);
+      box.append(el('div', 'qgrp', g));
+      var l = el('div', 'qlist');
+      groups[g].forEach(function (r) { l.append(qrow(satirVerisi(r))); });
+      box.append(l);
     });
   }
 
+  /* ---------- Özet: kuyumcu panosu ---------- */
+  var PANO = [['gram', 'Gram altın', 'GRAM', 2, 'GRAM_ALTIN_TEORIK'], ['ceyrek', 'Çeyrek altın', 'GRAM', 2, null], ['usd', 'Dolar', 'USDTRY', 4, 'USDTRY'], ['eur', 'Euro', 'EURTRY', 4, 'EURTRY']];
+  var panoOnce = {};
+  function renderPano() {
+    var box = clear($('pano')), TG = state.data && state.data.local;
+    var p = el('section', 'pano'); p.setAttribute('aria-label', 'Altın ve döviz alış-satış fiyatları');
+    var bas = el('div', 'pano-bas');
+    bas.append(el('strong', null, 'Altın ve döviz'), el('span', null, TG ? 'Truncgil, ' + (TG.time || '') : 'Serbest piyasa alınamadı'));
+    var t = el('table', 'pano-tbl'), th = el('thead'), hr = el('tr');
+    ['', 'Alış', 'Satış', 'Değişim'].forEach(function (x) { hr.append(el('th', null, x)); });
+    th.append(hr); t.append(th);
+    var tb = el('tbody'), yeni = {};
+    PANO.forEach(function (x) {
+      var v = TG && TG[x[0]], tr = el('tr', 'tik'), ad = el('td', 'pano-ad', x[1]), alis, satis, chg;
+      if (v) { alis = v[0]; satis = v[1]; chg = v[2]; }
+      else if (x[4]) {
+        var r = priceRow(x[4]);
+        if (!r || r.value == null) return;
+        satis = r.value; chg = r.chg_pct; ad.append(el('small', null, x[4] === 'GRAM_ALTIN_TEORIK' ? 'teorik, Yahoo verisiyle' : 'Yahoo kuru'));
+      } else return;
+      var once = panoOnce[x[0]];
+      if (once != null && satis != null && Math.abs(once - satis) > 1e-9) tr.classList.add('yanip');
+      yeni[x[0]] = satis;
+      tr.append(ad, el('td', 'pano-v', alis != null ? num(alis, x[3]) : '—'), el('td', 'pano-v', num(satis, x[3])),
+        el('td', 'pano-chg ' + dir(chg), chg == null ? '' : pct(chg)));
+      tr.addEventListener('click', function () { openChart(x[2]); });
+      tb.append(tr);
+    });
+    panoOnce = yeni;
+    if (!tb.children.length) { box.append(el('p', 'sub', state.data ? 'Alış-satış fiyatları alınamadı.' : 'Fiyatlar yükleniyor…')); return; }
+    t.append(tb); p.append(bas, t);
+    var alt = el('div', 'pano-alt'), lnk = el('button', 'link-btn', 'Tüm altın fiyatları'); lnk.type = 'button';
+    lnk.addEventListener('click', function () { go('altin/fiyatlar'); });
+    alt.append(el('span', null, 'Serbest piyasa; kuyumcuda fark daha geniştir.'), lnk);
+    p.append(alt);
+    box.append(p);
+  }
+
+  /* ---------- izledikleri (Özet) ---------- */
+  var FAV = 'gmi-izlenen', favDuzen = false;
+  function favoriler() { var l = lsGetJ(FAV, null); return Array.isArray(l) ? l : ['GOLD_FUT', 'XU100', 'BTC', 'BRENT']; }
+  function favMi(k) { return favoriler().indexOf(k) >= 0; }
+  function favDegis(k) { var l = favoriler(), i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); lsSetJ(FAV, l); renderIzlenen(); }
+  function renderIzlenen() {
+    var box = clear($('izlenen')), l = favoriler();
+    $('izl-duzenle').hidden = !l.length;
+    $('izl-duzenle').textContent = favDuzen ? 'Bitti' : 'Düzenle';
+    if (!l.length) {
+      var b = el('div', 'bos'); b.append(el('strong', null, 'İzlediğin varlık yok'));
+      b.append(document.createTextNode('Bir varlığın sayfasında yıldıza dokununca burada görünür.'));
+      box.append(b); return;
+    }
+    var ql = el('div', 'qlist');
+    l.forEach(function (k) {
+      var row;
+      if (favDuzen) {
+        var V = (GA && GA.assets && GA.assets[k]) || {};
+        row = qrow({ ad: V.name || (window.GMIVARLIK && GMIVARLIK.dinamik(k) ? GMIVARLIK.bilgi(k).ad : k), duzen: true, sil: function () { favDegis(k); } });
+      } else if (window.GMIVARLIK && GMIVARLIK.dinamik(k)) row = GMIVARLIK.satir(k);
+      else {
+        var r = priceRow(k === 'GRAM' ? 'GRAM_ALTIN_TEORIK' : k);
+        if (r) row = qrow(satirVerisi(r));
+        else { var a = (GA && GA.assets && GA.assets[k]) || {}; row = qrow({ ad: a.name || k, meta: state.data ? 'Fiyat alınamadı' : 'Yükleniyor…', fiyatTxt: '—', onClick: function () { openChart(k); } }); }
+      }
+      if (row) ql.append(row);
+    });
+    box.append(ql);
+  }
+
+  /* ---------- Özet: kısa kartlar ve gündem ---------- */
+  function ozKart(etiket, deger, alt, hedef, yon) {
+    var b = el('button', 'ozet-kart'); b.type = 'button';
+    b.append(el('span', 'pname', etiket), el('span', 'ok-deger', deger));
+    if (alt) b.append(el('span', 'pmeta' + (yon ? ' ' + yon : ''), alt));
+    b.addEventListener('click', function () { go(hedef); });
+    return b;
+  }
+  function renderOzetKartlar() {
+    var box = clear($('oz-kartlar'));
+    var bo = window.GMIBIRIKIM && GMIBIRIKIM.ozet ? GMIBIRIKIM.ozet() : null;
+    box.append(ozKart('Birikimin', bo ? num(bo.top, 0) + ' TL' : 'Kayıt yok', bo ? (bo.kz != null ? (bo.kz >= 0 ? 'Kâr ' : 'Zarar ') + pct(bo.kzPct) : bo.adet + ' kayıt') : 'Altın ve döviz ekle', 'portfoy/birikim', bo && bo.kz != null ? dir(bo.kz) : null));
+    var ao = window.GMIALARM && GMIALARM.ozet ? GMIALARM.ozet() : null;
+    box.append(ozKart('Fiyat alarmları', ao && ao.bekleyen ? ao.bekleyen + ' bekliyor' : (ao && ao.calan ? 'Bekleyen yok' : 'Kurulu alarm yok'),
+      ao && ao.calan ? ao.calan + ' alarm çaldı' : (ao && ao.bekleyen ? 'Arka planda kontrol edilir' : 'Seviye seçip bildirim al'), 'portfoy/alarm'));
+    var sg = rows('signals'), nY = sg.filter(function (x) { return x.code === 'AL' || x.code === 'GAL'; }).length, nD = sg.filter(function (x) { return x.code === 'SAT' || x.code === 'GSAT'; }).length;
+    box.append(ozKart('Eğilimler', sg.length ? nY + ' yükseliş' : '—', sg.length ? nD + ' düşüş, ' + (sg.length - nY - nD) + ' belirsiz' : 'Veriler yüklenince', 'analiz/egilim'));
+    var cut = Date.now() - 36e5, sira = rows('agenda').filter(function (a) { return a.kind === 'takvim' && a.sort && Date.parse(a.sort + ':00+03:00') >= cut; })
+      .sort(function (a, b) { return String(a.sort).localeCompare(String(b.sort)); })[0];
+    box.append(ozKart('Sıradaki veri', sira ? (sira.when || '') : 'Yok', sira ? sira.title : 'Takvimde yaklaşan veri yok', 'analiz/gundem'));
+  }
+  function renderOzetGundem() {
+    var box = clear($('oz-gundem')), cut = Date.now() - 36e5, ag = rows('agenda');
+    var takvim = ag.filter(function (a) { return a.kind === 'takvim' && a.sort && Date.parse(a.sort + ':00+03:00') >= cut; }).sort(function (a, b) { return String(a.sort).localeCompare(String(b.sort)); }).slice(0, 3);
+    var haber = ag.filter(function (a) { return a.kind === 'haber'; }).sort(function (a, b) { return String(b.sort || '').localeCompare(String(a.sort || '')); }).slice(0, 3);
+    takvim.concat(haber).forEach(function (a) {
+      var r = el('div', 'gnd-satir'), m = /(\d{1,2}:\d{2})/.exec(a.when || ''), sag = el('div');
+      r.append(el('span', 'gnd-saat', m ? m[1] : (a.when || '')));
+      sag.append(el('div', null, a.title || ''));
+      var alt = [a.kind === 'takvim' ? 'Takvim' : 'Haber', a.importance, a.source].filter(Boolean).join(', ');
+      if (alt) sag.append(el('div', 'pmeta', alt));
+      r.append(sag); box.append(r);
+    });
+    box.hidden = !box.children.length;
+  }
+
+  var GRAM_AD = { THEO: 'Teorik gram (vadeli ons ile)', THEO_SPOT: 'Teorik gram (spot ons ile)', HAS: 'Has altın', RETAIL: 'Gram altın' };
   function renderGold() {
     var gold = rows('gold');
     var cards = clear($('gram-cards'));
     gold.filter(function (r) { return (r.order || 0) < 10; }).sort(function (a, b) { return a.order - b.order; }).forEach(function (r) {
-      var c = el('div', 'card');
-      c.append(el('div', 'pname', r.label));
-      c.append(el('div', 'pval pval-sm', (r.bid != null ? num(r.bid, 2) + ' / ' + num(r.ask, 2) : num(r.value, 2)) + ' TL'));
-      var diff = r.metric === 'THEO' ? 'referans (vadeli ons ile)' : (r.metric === 'THEO_SPOT' ? 'vadeli ons ile hesaplanandan fark ' + pct(r.diff_ask_pct)
-        : 'teorikten fark ' + pct(r.diff_bid_pct) + (r.diff_ask_pct != null ? ' / ' + pct(r.diff_ask_pct) : ''));
-      c.append(el('div', 'pchg flat', diff));
-      var kay = r.source ? String(r.source).split(';')[0] : '';
-      c.append(el('div', 'pmeta', (kay && String(r.label || '').indexOf(kay) < 0 ? kay + ' · ' : '') + (r.time || '') + (r.spread_pct != null ? ' · alış-satış farkı %' + num(r.spread_pct, 2) : '')));
-      if (r.metric === 'RETAIL' && r.spread_pct != null && r.spread_pct < 0.2) c.append(el('div', 'pmeta', 'Serbest piyasa (toptan) fiyatı; banka ve kuyumcu farkı daha geniştir.'));
-      cards.append(c);
+      var ikili = r.bid != null, kay = r.source ? String(r.source).split(';')[0] : '', meta = [];
+      if (r.metric === 'THEO') meta.push('Hesap: Yahoo verisiyle, ' + (r.time || ''));
+      else if (r.metric === 'THEO_SPOT') meta.push('Hesap: ' + kay + ' spot onsuyla, ' + (r.time || ''), 'Vadeli onsla hesaplanandan fark ' + pct(r.diff_ask_pct));
+      else {
+        meta.push(kay + ', ' + (r.time || '') + '; alış ' + num(r.bid, 2));
+        meta.push('Teorikten fark: alış ' + pct(r.diff_bid_pct) + ', satış ' + pct(r.diff_ask_pct) + (r.spread_pct != null ? '; alış-satış farkı %' + num(r.spread_pct, 2) : ''));
+        if (r.metric === 'RETAIL' && r.spread_pct != null && r.spread_pct < 0.2) meta.push('Serbest piyasa (toptan) fiyatı; banka ve kuyumcu farkı daha geniştir.');
+      }
+      cards.append(qrow({ ad: GRAM_AD[r.metric] || r.label, meta: meta, fiyatTxt: num(ikili ? r.ask : r.value, 2), birim: ikili ? 'satış' : 'TL', onClick: function () { openChart('GRAM'); } }));
     });
     var tb = clear($('coins').tBodies[0]);
     gold.filter(function (r) { return (r.order || 0) >= 10; }).sort(function (a, b) { return a.order - b.order; }).forEach(function (r) {
@@ -550,19 +699,6 @@
     return n ? { rate: 100 * b.isabet / n, n: n, flat: b.yatay || 0 } : null;
   }
 
-  function renderStrip() {
-    var box = clear($('sig-strip')), list = rows('signals');
-    box.hidden = !list.length;
-    STRIP.forEach(function (k) {
-      var x = list.filter(function (r) { return r.key === k; })[0];
-      if (!x) return;
-      var b = el('button', 'chip'); b.type = 'button';
-      b.append(el('span', 'chip-n', x.name.replace(/ \(.*\)$/, '')), sigBadge(x.code, x.label, true));
-      b.addEventListener('click', function () { openChart(k); });
-      box.append(b);
-    });
-  }
-
   function renderSignals() {
     var box = clear($('signals')), list = rows('signals');
     $('signals-empty').hidden = list.length > 0;
@@ -586,17 +722,39 @@
     });
   }
 
-  function openChart(key) {
-    chartState.key = key; chartState.view = null;
+  // Tam sayfalar (varlık, ayarlar): sağdan kayarak açılır; kapanınca gizlenir
+  function sayfaAc(id, bg) {
+    var p = $(id), b = $(bg);
+    p.hidden = false; b.hidden = false;
+    void p.offsetWidth;
+    p.classList.add('acik'); b.classList.add('acik');
+    document.body.classList.add('noscroll');
+  }
+  function sayfaKapat(id, bg) {
+    var p = $(id), b = $(bg), bitti = false;
+    p.classList.remove('acik'); b.classList.remove('acik');
+    var son = function () {
+      if (bitti) return; bitti = true;
+      if (!p.classList.contains('acik')) { p.hidden = true; b.hidden = true; }
+      if (!acikMi('chart-sheet') && !acikMi('sheet')) document.body.classList.remove('noscroll');
+    };
+    p.addEventListener('transitionend', son, { once: true });
+    setTimeout(son, 380);
+  }
+  function acikMi(id) { return $(id).classList.contains('acik'); }
+  function openChart(key, opt) {
+    var ayni = chartState.key === key && acikMi('chart-sheet');
+    chartState.key = key; chartState.view = null; chartState.bekle = !!(opt && opt.bekle);
     var a = GA && GA.assets && GA.assets[key];
     if (chartState.tf !== 'G' && !(a && a.intra)) chartState.tf = 'G';
-    $('chart-sheet').hidden = false; $('chart-bg').hidden = false;
-    document.body.classList.add('noscroll');
+    if (!ayni) { sayfaAc('chart-sheet', 'chart-bg'); $('chart-sheet').scrollTop = 0; }
     drawChart();
   }
+  // Dinamik varlığın analizi bitince sayfa açıksa yeniden çiz
+  function chartYenile(key) { if (chartState.key === key && acikMi('chart-sheet')) { chartState.bekle = false; drawChart(); } }
   function closeChart() {
     if (chartState.tam) tamEkran(false, true);
-    $('chart-sheet').hidden = true; $('chart-bg').hidden = true; document.body.classList.remove('noscroll'); chartState.key = null;
+    sayfaKapat('chart-sheet', 'chart-bg'); chartState.key = null;
   }
   // Tam ekran: yalnız grafik; Android'de ekran yataya döner ve durum çubuğu gizlenir (geri tuşu ya da düğmeyle çıkılır)
   function tamEkran(ac, cizme) {
@@ -608,13 +766,61 @@
   }
   // Android geri tuşu: önce tam ekran, sonra açık pencereler, sonra ana sekme; uygulamadan ancak ana sekmede çıkılır
   window.__gmiGeri = function () {
+    if (!$('tanitim').hidden) { tanitimKapat(); return true; }
     if (chartState.tam) { tamEkran(false); return true; }
-    if (!$('chart-sheet').hidden) { closeChart(); return true; }
-    if (!$('sheet').hidden) { closeSheet(); return true; }
-    var v = (location.hash || '').slice(1);
-    if (v && v !== 'piyasa') { go('piyasa'); return true; }
+    if (acikMi('chart-sheet')) { closeChart(); return true; }
+    if (acikMi('sheet')) { closeSheet(); return true; }
+    if (cozHash(location.hash).v !== 'ozet') { go('ozet'); return true; }
     return false;
   };
+  // Varlık sayfasının fiyat başlığı: ad, son fiyat, değişim, kaynak ve saat
+  function vkBilgi(key) {
+    if (window.GMIVARLIK && GMIVARLIK.dinamik(key)) return GMIVARLIK.bilgi(key);
+    var a = (GA && GA.assets && GA.assets[key]) || {}, r = priceRow(key === 'GRAM' ? 'GRAM_ALTIN_TEORIK' : key);
+    if (r) return { ad: r.name, fiyat: r.value != null ? r.value : r.ask, chg: r.chg_pct, chgBp: r.key === 'US10Y' ? r.chg_bp : null, saat: r.time, tur: r.kind,
+      kaynak: kisaKaynak(r.source), birim: r.unit, dp: r.dp, grup: r.group || a.group };
+    var t = GA && GA.techFor ? GA.techFor(key) : null;
+    if (!t) return a.name ? { ad: a.name, grup: a.group } : null;
+    return { ad: t.name, fiyat: t.price, chg: t.chg, saat: (t.time || '').slice(11), tur: a.lat || '', kaynak: 'Yahoo Finance', birim: a.unit || '', dp: t.dp, grup: a.group };
+  }
+  function renderVkFiyat(key, b, sig) {
+    var box = clear($('ch-fiyat'));
+    if (!b || b.fiyat == null) { box.hidden = true; return; }
+    box.hidden = false;
+    var px = el('div', 'vk-px', num(b.fiyat, b.dp));
+    if (b.birim) px.append(el('small', null, b.birim));
+    var satir = el('div', 'vk-satir'), ch = b.chgBp != null ? b.chgBp : b.chg;
+    if (ch != null) satir.append(el('span', 'chgpill ' + dir(ch), b.chgBp != null ? bp(ch) : pct(ch)));
+    var t = GA && GA.techFor ? GA.techFor(key) : null, kod = sig ? sig.code : (t && t.sig ? t.sig.code : null);
+    if (kod) satir.append(sigBadge(kod, sig ? sig.label : t.sig.label));
+    box.append(px, satir);
+    if (sig && sig.spot && sig.spot.price != null) box.append(el('div', 'vk-meta', 'Spot ons ' + num(sig.spot.price, b.dp) + ' $ (gold-api.com)'));
+    box.append(el('div', 'vk-meta', [b.kaynak, b.saat, b.tur].filter(Boolean).join(', ')));
+  }
+  function renderVkStats(key, x) {
+    var box = clear($('ch-stats')), t = GA && GA.techFor ? GA.techFor(key) : null;
+    if (!t && !x) { box.hidden = true; return; }
+    var dp = (t && t.dp) || (x && x.dp) || 2, o = t || {}, h = [];
+    var ekle = function (ad, v) { if (v != null && v !== '') h.push([ad, v]); };
+    ekle('Günlük skor', (x && x.ds != null) ? scoreTxt(x.ds) + ' / ' + x.dn : null);
+    ekle('Kısa vade skoru', (x && x.ss != null) ? scoreTxt(x.ss) + ' / ' + x.sn : null);
+    ekle('RSI (14)', (x && x.rsi != null) ? num(x.rsi, 0) + (x.rsiState ? ', ' + x.rsiState : '') : null);
+    ekle('Trend', x && x.trend ? x.trend : null);
+    ekle('Destek 1', x && x.s1 && x.s1.v != null ? num(x.s1.v, dp) : null);
+    ekle('Direnç 1', x && x.r1 && x.r1.v != null ? num(x.r1.v, dp) : null);
+    ekle('52 hafta en düşük', o.l52 != null ? num(o.l52, dp) : null);
+    ekle('52 hafta en yüksek', o.h52 != null ? num(o.h52, dp) : null);
+    if (!h.length) { box.hidden = true; return; }
+    h.slice(0, 8).forEach(function (r) { var c = el('div', 'vk-stat'); c.append(el('span', null, r[0]), el('b', null, r[1])); box.append(c); });
+    box.hidden = false;
+  }
+  var ALARM_KEY = { GRAM: 'GRAM', GOLD_FUT: 'ONS', SILVER_FUT: 'GUMUS_ONS', USDTRY: 'USD', EURTRY: 'EUR', XU100: 'BIST', BTC: 'BTC', BRENT: 'BRENT' };
+  function alarmAnahtar(key) { return ALARM_KEY[key] || (/^Y:/.test(String(key)) && VARLIK[key] ? key : null); }
+  function alarmKur(key) {
+    var k = alarmAnahtar(key); if (!k) return;
+    closeChart(); go('portfoy/alarm');
+    setTimeout(function () { if (window.GMIALARM && GMIALARM.sec) GMIALARM.sec(k); }, 60);
+  }
   function lvl(o, lbl, kind) { return o && o.v != null ? { v: o.v, label: lbl, kind: kind, note: (o.labels || []).join(', ') } : null; }
   function drawChart() {
     var key = chartState.key; if (!key) return;
@@ -622,9 +828,14 @@
     var t = rows('tech').filter(function (x) { return x.key === key; })[0];
     var a = (GA && GA.assets && GA.assets[key]) || {};
     var name = (sig && sig.name) || (t && t.name) || a.name || key, dp = sig ? sig.dp : (t ? t.dp : (a.dp || 2)), unit = sig ? sig.unit : (a.unit || '');
-    $('ch-name').textContent = name;
-    $('ch-sub').textContent = sig ? num(sig.price, dp) + (unit ? ' ' + unit : '') + ' · ' + pct(sig.chg) + ' · eğilim: ' + ((GA && GA.SIG_LABEL[sig.code]) || sig.label).toLowerCase() +
-      (sig.spot && sig.spot.price != null ? ' · spot ' + num(sig.spot.price, dp) + ' $' : '') : '';
+    var vb = vkBilgi(key);
+    $('ch-name').textContent = vb && vb.baslik ? vb.baslik : name;
+    $('ch-sub').textContent = vb && vb.grup ? vb.grup : (a.group || '');
+    renderVkFiyat(key, vb, sig);
+    var fv = favMi(key), fb = $('ch-fav');
+    fb.classList.toggle('aktif', fv); fb.setAttribute('aria-pressed', fv ? 'true' : 'false');
+    fb.setAttribute('aria-label', fv ? 'İzlediklerinden çıkar' : 'İzlediklerine ekle'); fb.title = fb.getAttribute('aria-label');
+    $('ch-alarm').hidden = !alarmAnahtar(key);
     document.querySelectorAll('#ch-tf button').forEach(function (b) {
       var tf = b.getAttribute('data-tf'); b.setAttribute('aria-pressed', tf === chartState.tf ? 'true' : 'false');
       b.disabled = tf !== 'G' && !a.intra;
@@ -645,7 +856,11 @@
     var opt = { daily: ser && ser.d, hourly: ser && ser.h, tf: chartState.tf, span: chartState.span, dp: dp, unit: unit, name: name, levels: levels, katman: chartState.katman, kalib: kal,
       gorunum: chartState.view, tamMi: !!chartState.tam, tamEkran: function () { tamEkran(); }, araclar: $('ch-tools'),
       onView: function (v, st2) { chartState.view = v; spanBas(); renderChartRead(st2, xo); } };
-    if (!window.GMICHART || !ser || !ser.d) { clear($('ch-tools')); clear(box).append(el('p', 'sub', 'Grafikler Android uygulamasında, veriler telefona çekildikten sonra görünür.')); }
+    if (!window.GMICHART || !ser || !ser.d || !ser.d.length) {
+      clear($('ch-tools'));
+      var dh = window.GMIVARLIK && GMIVARLIK.dinamik(key) ? GMIVARLIK.hata(key) : null;
+      clear(box).append(el('p', chartState.bekle ? 'vk-bekle' : 'sub', dh ? 'Grafik çizilemedi: ' + dh + '.' : (chartState.bekle || (window.GMIVARLIK && GMIVARLIK.dinamik(key)) ? 'Grafik ve teknik görünüm hazırlanıyor…' : 'Grafikler Android uygulamasında, veriler telefona çekildikten sonra görünür.')));
+    }
     else if (chartState.tam) {
       // tam ekran: önce tahmini yükseklikle çiz, sonra kalan boşluğa göre bir kez düzelt
       opt.yukseklik = window.innerHeight - box.getBoundingClientRect().top - 60;
@@ -661,6 +876,7 @@
       var k = b.getAttribute('data-k'); b.setAttribute('aria-pressed', chartState.katman[k] ? 'true' : 'false');
       b.hidden = k === 'koni' && chartState.tf !== 'G';
     });
+    renderVkStats(key, x);
     renderForm(st, xo, key);
     renderTahmin(st, xo, kal);
     renderInd(st);
@@ -1075,22 +1291,49 @@
   }
 
   /* ---------- sekmeler ---------- */
-  function show(view) {
-    if (VIEWS.indexOf(view) < 0) view = 'piyasa';
-    document.querySelectorAll('.view').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== view; });
-    document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', t.getAttribute('data-tab') === view ? 'true' : 'false'); });
-    if (view === 'altin') renderLadder();
+  // Adres: #bölüm ya da #bölüm/alt (ör. #analiz/karne). Eski 2.x adresleri yeni yerlerine gider.
+  function cozHash(h) {
+    h = String(h || '').replace(/^#/, '');
+    if (ESKI[h]) h = ESKI[h];
+    var p = h.split('/'), v = p[0], sb = p[1] || null;
+    if (VIEWS.indexOf(v) < 0) { v = 'ozet'; sb = null; }
+    var subs = ALT[v];
+    if (subs && subs.indexOf(sb) < 0) sb = sonAlt[v] || subs[0];
+    return { v: v, s: subs ? sb : null };
   }
-  function go(view) {
-    if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
-    show(view);
+  function show(h) {
+    var r = cozHash(h), v = r.v, sb = r.s;
+    if (sb) sonAlt[v] = sb;
+    document.querySelectorAll('.view').forEach(function (x) { x.hidden = x.getAttribute('data-view') !== v; });
+    document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', t.getAttribute('data-tab') === v ? 'true' : 'false'); });
+    $('bolum-ad').textContent = BASLIK[v];
+    $('btn-ara').hidden = v !== 'piyasalar';
+    if (sb) {
+      var sec = $('v-' + v), alt = v === 'piyasalar' ? (sb === 'hisse' || sb === 'kripto' ? sb : 'liste') : sb;
+      sec.querySelectorAll('[role="tablist"] [data-sub]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-sub') === sb ? 'true' : 'false'); });
+      Array.prototype.forEach.call(sec.children, function (c) { if (c.classList.contains('alt')) c.hidden = c.getAttribute('data-alt') !== alt; });
+    }
+    if (v === 'piyasalar') {
+      if (sb === 'hisse' || sb === 'kripto') { if (window.GMIVARLIK) GMIVARLIK.goster(sb); }
+      else renderPrices();
+      var aktifCip = $('pz-seg').querySelector('[aria-selected="true"]');
+      if (aktifCip && aktifCip.scrollIntoView) aktifCip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (v === 'altin' && sb === 'seviyeler') renderLadder();
+    if (v === 'ozet' && state.data) { renderOzetKartlar(); renderIzlenen(); }
+    return r;
+  }
+  function go(h) {
+    var r = cozHash(h), yeni = '#' + r.v + (r.s ? '/' + r.s : '');
+    if (location.hash !== yeni) history.replaceState(null, '', yeni);
+    show(yeni);
     window.scrollTo(0, 0);
   }
 
   /* ---------- ayarlar, yükleme, bildirimler ---------- */
   function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
   function openSheet() {
-    $('sheet').hidden = false; $('sheet-bg').hidden = false;
+    sayfaAc('sheet', 'sheet-bg'); $('sheet').scrollTop = 0;
     if (NATIVE) { renderBgLog(); renderNt(); } else refreshPushStatus();
   }
   function renderBgLog() {
@@ -1121,7 +1364,31 @@
     if ($('ozet-toggle')) $('ozet-toggle').addEventListener('change', function () { try { NATIVE.setDailySummary(this.checked); } catch (e) { /* eski sürüm */ } });
     try { $('ver').textContent = 'Sürüm ' + VERSION + ' · Android ' + NATIVE.version(); } catch (e) { /* yok say */ }
   }
-  function closeSheet() { $('sheet').hidden = true; $('sheet-bg').hidden = true; }
+  function closeSheet() { sayfaKapat('sheet', 'sheet-bg'); }
+
+  /* ---------- görünüm (tema) ---------- */
+  var TEMA = 'gmi-tema';
+  function temaUygula() {
+    var t = null, kok = document.documentElement;
+    try { t = localStorage.getItem(TEMA); } catch (e) { t = null; }
+    t = t === 'acik' || t === 'koyu' ? t : 'sistem';
+    if (t === 'sistem') kok.removeAttribute('data-tema'); else kok.setAttribute('data-tema', t);
+    document.querySelectorAll('#tema-seg [data-sub]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-sub') === t ? 'true' : 'false'); });
+    var koyu = t === 'koyu' || (t === 'sistem' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var bg = getComputedStyle(kok).getPropertyValue('--bg').trim() || (koyu ? '#0e1513' : '#f2f4f3');
+    var pn = getComputedStyle(kok).getPropertyValue('--panel').trim() || bg;
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
+    if (NATIVE && typeof NATIVE.temaRenk === 'function') { try { NATIVE.temaRenk(bg, pn, !koyu); } catch (e) { /* eski sürüm */ } }
+    if (chartState.key && acikMi('chart-sheet')) drawChart();
+  }
+
+  /* ---------- ilk açılış tanıtımı ---------- */
+  var TANITIM = 'gmi-tanitim';
+  function tanitimGoster() { $('tanitim').hidden = false; document.body.classList.add('noscroll'); }
+  function tanitimKapat() {
+    $('tanitim').hidden = true; lsSetJ(TANITIM, 1);
+    if (!acikMi('chart-sheet') && !acikMi('sheet')) document.body.classList.remove('noscroll');
+  }
   function doInstall() {
     if (!installEvt) return;
     installEvt.prompt();
@@ -1233,6 +1500,7 @@
   // Bir varlığın şu anki fiyatı. alan: 'satis' (alırken ödenen), 'alis' (satarken alınan) ya da boş.
   // Sıra arka plan kontrolüyle aynıdır: yerel altında Truncgil; onsta spot, yoksa vadeli; dövizde Yahoo, yoksa serbest piyasa, yoksa TCMB.
   function fiyat(key, alan) {
+    if (/^Y:/.test(String(key))) return window.GMIVARLIK ? GMIVARLIK.fiyat(key) : null;
     var v = VARLIK[key], d = state.data;
     if (!v || !d) return null;
     var tg = d.local || null, p;
@@ -1264,15 +1532,36 @@
     data: function () { return state.data; }, native: NATIVE, VARLIK: VARLIK, fiyat: fiyat, priceRow: priceRow,
     num: num, pct: pct, when: when, sign: sign, parseTr: parseTr, el: el, clear: clear, extLink: extLink, MON: MON,
     lsGet: lsGetJ, lsSet: lsSetJ, makasGet: makasGet, makasKaydet: makasKaydet, openSheet: openSheet, go: go,
+    openChart: openChart, chartYenile: chartYenile, qrow: qrow, dir: dir, favoriler: favoriler, izlenenCiz: function () { if (state.data && !favDuzen) renderIzlenen(); },
     refreshBanner: function () { if (state.data) renderBanner(); }
   };
 
   /* ---------- başlat ---------- */
-  document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { go(t.getAttribute('data-tab')); }); });
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      var v = t.getAttribute('data-tab');
+      if (cozHash(location.hash).v === v) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      go(v);
+    });
+  });
+  ['pz-seg', 'altin-seg', 'portfoy-seg', 'analiz-seg'].forEach(function (id) {
+    var bar = $(id), v = bar.closest('.view').getAttribute('data-view');
+    bar.querySelectorAll('[data-sub]').forEach(function (b) { b.addEventListener('click', function () { go(v + '/' + b.getAttribute('data-sub')); }); });
+  });
+  document.querySelectorAll('[data-git]').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-git')); }); });
+  $('btn-ara').addEventListener('click', function () { go('piyasalar/hisse'); setTimeout(function () { if (window.GMIVARLIK) GMIVARLIK.aramaOdak(); }, 60); });
+  $('izl-duzenle').addEventListener('click', function () { favDuzen = !favDuzen; renderIzlenen(); });
+  $('ch-fav').addEventListener('click', function () { if (chartState.key) { favDegis(chartState.key); drawChart(); } });
+  $('ch-alarm').addEventListener('click', function () { if (chartState.key) alarmKur(chartState.key); });
+  document.querySelectorAll('#tema-seg [data-sub]').forEach(function (b) { b.addEventListener('click', function () { try { localStorage.setItem(TEMA, b.getAttribute('data-sub')); } catch (e) { /* yok say */ } temaUygula(); }); });
+  if (window.matchMedia) { try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', temaUygula); } catch (e) { /* eski WebView */ } }
+  $('tanitim-basla').addEventListener('click', tanitimKapat);
+  $('tanitim-tekrar').addEventListener('click', function () { closeSheet(); setTimeout(tanitimGoster, 300); });
+  window.addEventListener('scroll', function () { $('ust').classList.toggle('kaydi', window.scrollY > 4); }, { passive: true });
   window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
   window.addEventListener('online', function () { load(); });
   window.addEventListener('offline', function () { if (state.data) renderBanner(); });
-  $('btn-refresh').addEventListener('click', load);
+  $('btn-refresh').addEventListener('click', function () { load(); try { document.dispatchEvent(new CustomEvent('gmi:yenile')); } catch (e) { /* yok say */ } });
   $('btn-menu').addEventListener('click', openSheet);
   $('btn-close').addEventListener('click', closeSheet);
   $('sheet-bg').addEventListener('click', closeSheet);
@@ -1312,10 +1601,12 @@
     if (document.visibilityState === 'visible' && Date.now() - state.fetchedAt > (CFG.autoRefreshMinutes || 5) * 6e4) load();
   });
   var resizeT = null;
-  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (!$('v-altin').hidden) renderLadder(); if (chartState.key) drawChart(); }, 200); });
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (!$('v-altin').hidden && sonAlt.altin === 'seviyeler') renderLadder(); if (chartState.key) drawChart(); }, 200); });
 
   if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   renderIller();
+  temaUygula();
   show(location.hash.slice(1));
+  if (!lsGetJ(TANITIM, null)) tanitimGoster();
   load();
 })();

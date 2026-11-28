@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ açılış ekranı simgesi: 240dp tuval, 160dp daire içinde -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp" android:height="240dp" android:viewportWidth="240" android:viewportHeight="240">
+    <group android:scaleX="5" android:scaleY="5" android:translateX="60" android:translateY="60">
+        <path android:fillColor="#00000000" android:strokeColor="#FFE8C36A" android:strokeWidth="1.1" android:strokeLineJoin="round" android:pathData="M12,2.8L21.2,12L12,21.2L2.8,12Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFE8C36A" android:strokeWidth="1.1" android:strokeLineJoin="round" android:pathData="M5.5,5.5h13v13h-13Z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFE8C36A" android:strokeWidth="1.3" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M8.2,14.6l2.7,-2.9l2.1,1.6l2.9,-3.8" />
+    </group>
+</vector>

@@ -2,19 +2,37 @@
   "id": "./",
   "name": "GMI Piyasa Takibi",
   "short_name": "GMI Piyasa",
-  "description": "Altın, döviz ve piyasa takibi: fiyatlar, teknik görünüm, gündem ve uyarılar.",
+  "description": "Kişisel piyasa takibi: altın, döviz, BIST ve kripto",
   "lang": "tr",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#121110",
-  "theme_color": "#121110",
-  "categories": ["finance", "news"],
+  "background_color": "#12392f",
+  "theme_color": "#f2f4f3",
+  "categories": [
+    "finance",
+    "news"
+  ],
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
