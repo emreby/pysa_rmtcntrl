@@ -538,3 +538,33 @@ details.bk-ekle > summary, .kaynak-tum > summary, .terms > summary, .ind-det > s
 .gram-list .q-ad { font-size: 15px; }
 .qrow.spark-yok { grid-template-columns: minmax(0, 1fr) auto; }
 .vk-alt-k { margin: 2px 0 10px; }
+
+/* gelecek görünümü */
+.tg-seg { margin: 8px 0 10px; }
+.tg-kart { margin: 0 0 6px; }
+.tg-etiket { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.tg-deger { font-family: var(--f-num); font-weight: 600; font-size: 30px; line-height: 1.1; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.tg-deger small { font-size: 16px; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
+.tg-bar { display: block; width: 100%; height: auto; margin: 12px 0 2px; overflow: visible; }
+.tg-iz { fill: var(--line-2); }
+.tg-b80 { fill: color-mix(in srgb, var(--accent) 24%, transparent); }
+.tg-b50 { fill: color-mix(in srgb, var(--accent) 60%, transparent); }
+.tg-med { fill: var(--fg); }
+.tg-bugun { fill: var(--gold); }
+.tg-t { font-size: 11.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.tg-t2 { font-size: 10.5px; fill: var(--faint); font-variant-numeric: tabular-nums; }
+.tg-lejant { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.tg-ikili { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.tg-oran { background: var(--panel-2); border-radius: 12px; padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; }
+.tg-oran b { font-family: var(--f-num); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tg-tbl td.tg-o { font-weight: 600; font-size: 14px; vertical-align: middle; }
+.tg-tbl td.wrap { min-width: 0; }
+.tg-sor { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tg-sor input { flex: 1 1 130px; min-width: 0; font-size: 16px; padding: 9px 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-variant-numeric: tabular-nums; }
+.tg-sor input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.tg-sor .btn { margin: 0; font-variant-numeric: tabular-nums; }
+.tg-cevap { font-size: 14.5px; margin: 10px 0 0; }
+.tg-cevap b { font-variant-numeric: tabular-nums; }
+.tg-guven { font-size: 14px; margin: 4px 0 6px; }
+.tg-nasil { margin: 16px 0 4px; }
+.tg-nasil > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }

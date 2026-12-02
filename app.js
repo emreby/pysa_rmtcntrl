@@ -925,21 +925,159 @@
     box.append(ul);
     box.append(el('p', 'sub', 'Çizgiler ve formasyonlar sabit kurallarla otomatik bulunur. Formasyon hedefi klasik ölçüm kuralıdır (formasyonun yüksekliği kırılım noktasına eklenir); gerçekleşeceği anlamına gelmez. "Kez onaylandı" sayıları bu varlığın kendi geçmiş verisinden hesaplanır.'));
   }
-  // Gelecek görünümü: olasılık konisi, seviyelere değme olasılığı, yöntemin geçmiş testi
+  /* ---------- Gelecek görünümü: sade olasılıklar ----------
+     En olası değer, yükselme/düşme olasılığı, dar ve geniş aralıkların olasılıkları, kullanıcının yazdığı fiyatın
+     üstünde/altında olma olasılığı, seviyelere değme ve yöntemin geçmişte tutma oranı. Teknik ayrıntı kapalı bölümde. */
+  var tgUfuk = 5, tgSor = {};
+  var AY_TAM = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  var GUN_AD = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  // Son verinin gününden h işlem günü sonrası (hafta sonu atlanır; kriptoda her gün işlem var). Tatiller hesaba katılmaz.
+  function hedefGun(t, h, herGun) {
+    var d = new Date((t + 10800) * 1000), n = 0;
+    while (n < h) { d.setUTCDate(d.getUTCDate() + 1); var g = d.getUTCDay(); if (herGun || (g !== 0 && g !== 6)) n++; }
+    return d.getUTCDate() + ' ' + AY_TAM[d.getUTCMonth()] + ' ' + GUN_AD[d.getUTCDay()];
+  }
+  // "6.100", "6100", "6.100,5", "42,35" → sayı
+  function sayiCoz(v) {
+    var t = String(v == null ? '' : v).replace(/\s/g, '').replace(/TL|\$/gi, '');
+    if (!t) return NaN;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    return parseFloat(t);
+  }
+  function oranTxt(p) { return p == null ? '—' : (p < 0.01 ? '%1\'den az' : (p > 0.99 ? '%99\'dan fazla' : '%' + Math.round(p * 100))); }
+  function tgCubuk(z, px, f) {
+    var lo = Math.min(z.q10, px), hi = Math.max(z.q90, px), pad = (hi - lo) * 0.06 || px * 0.01, a = lo - pad, b = hi + pad, W = 320;
+    var X = function (v) { return 8 + (v - a) / (b - a) * (W - 16); };
+    var sv = svgEl('svg', { viewBox: '0 0 ' + W + ' 58', 'class': 'tg-bar', role: 'img', 'aria-label': '%80 olasılıkla ' + f(z.q10) + ' ile ' + f(z.q90) + ' arası, %50 olasılıkla ' + f(z.q25) + ' ile ' + f(z.q75) + ' arası' });
+    sv.append(svgEl('rect', { x: 8, y: 18, width: W - 16, height: 10, rx: 5, 'class': 'tg-iz' }));
+    sv.append(svgEl('rect', { x: X(z.q10), y: 18, width: Math.max(2, X(z.q90) - X(z.q10)), height: 10, rx: 5, 'class': 'tg-b80' }));
+    sv.append(svgEl('rect', { x: X(z.q25), y: 18, width: Math.max(2, X(z.q75) - X(z.q25)), height: 10, rx: 3, 'class': 'tg-b50' }));
+    sv.append(svgEl('rect', { x: X(z.q50) - 1.25, y: 14, width: 2.5, height: 18, rx: 1, 'class': 'tg-med' }));
+    var bx = X(px);
+    sv.append(svgEl('path', { d: 'M' + (bx - 5) + ' 4 L' + (bx + 5) + ' 4 L' + bx + ' 12 Z', 'class': 'tg-bugun' }));
+    var yaz = function (x0, y0, s, an, cls) { var t = svgEl('text', { x: x0, y: y0, 'text-anchor': an, 'class': cls || 'tg-t' }); t.textContent = s; sv.append(t); };
+    yaz(X(z.q10), 46, f(z.q10), 'start'); yaz(X(z.q90), 46, f(z.q90), 'end');
+    if (X(z.q75) - X(z.q25) > 110) { yaz(X(z.q25), 57, f(z.q25), 'start', 'tg-t2'); yaz(X(z.q75), 57, f(z.q75), 'end', 'tg-t2'); }
+    return sv;
+  }
   function renderTahmin(st, x, test) {
-    var box = clear($('ch-tahmin'));
-    if (!st || !st.seri || chartState.tf !== 'G' || !window.GMITAHMIN) { box.hidden = true; return; }
+    var box = clear($('ch-tahmin')), key = chartState.key;
+    if (!st || !st.seri || chartState.tf !== 'G' || !window.GMITAHMIN || !GMITAHMIN.ozet) { box.hidden = true; return; }
     var sv = [];
-    [['R1', x.r1], ['S1', x.s1], ['R2', x.r2], ['S2', x.s2]].forEach(function (z) { if (z[1] && z[1].v != null) sv.push({ ad: z[0], v: z[1].v }); });
+    [['Direnç 1', x.r1], ['Destek 1', x.s1], ['Direnç 2', x.r2], ['Destek 2', x.s2]].forEach(function (z) { if (z[1] && z[1].v != null) sv.push({ ad: z[0], v: z[1].v }); });
     if (st.form) st.form.formasyonlar.forEach(function (pt) { if (pt.durum === 'onaylandı' || pt.durum === 'oluşuyor') sv.push({ ad: pt.ad + ' hedefi', v: pt.hedef }); });
-    var Y = GMITAHMIN.yorum(st.seri, { dp: x.dp, unit: x.unit, seviyeler: sv, test: test });
-    box.hidden = !Y;
-    if (!Y) return;
-    box.append(el('h3', 'yorum-h', 'Gelecek görünümü (olasılık)'));
-    var ul = el('ul', 'yorum-list');
-    Y.satir.forEach(function (t) { ul.append(el('li', null, t)); });
-    box.append(ul);
-    box.append(el('p', 'sub', 'Bu bölüm fiyatın nereye gideceğini söylemez; geçmiş hareketlere ve bugünkü oynaklığa göre olası aralığı gösterir. Grafikteki mavi koni aynı hesaptır. Aralık, bu varlığın geçmişinde söylediği oranda tutacak biçimde ayarlanır; ani haber ve şoklarda yine de dışına çıkılabilir. Uygulama bu aralıkların tutup tutmadığını her gün kaydeder (Karne sekmesi).'));
+    var O = GMITAHMIN.ozet(st.seri, { dp: x.dp, unit: x.unit, seviyeler: sv, test: test });
+    box.hidden = !O;
+    if (!O) return;
+    var px = O.px, dpT = px >= 1000 ? 0 : (px >= 10 ? 2 : x.dp), u = x.unit ? ' ' + x.unit : '';
+    var f = function (v) { return num(v, dpT) + u; };
+    var a = (GA && GA.assets && GA.assets[key]) || {}, herGun = key === 'BTC' || a.group === 'Kripto';
+    if (!O.ufuk[tgUfuk]) tgUfuk = O.ufuk[5] ? 5 : 20;
+    var U = O.ufuk[tgUfuk];
+    if (!U) { box.hidden = true; return; }
+    var z = U.z, gunTxt = hedefGun(O.t, tgUfuk, herGun);
+
+    box.append(el('h3', 'yorum-h', 'Gelecek görünümü'));
+    box.append(el('p', 'pmeta', 'Geçmiş fiyat hareketlerine ve bugünkü oynaklığa göre hesaplanan olasılıklar. Kesin tahmin değildir.'));
+    var seg = el('div', 'segbar tg-seg');
+    [5, 20].forEach(function (h) {
+      if (!O.ufuk[h]) return;
+      var b = el('button', null, h + ' işlem günü'); b.type = 'button'; b.setAttribute('aria-selected', h === tgUfuk ? 'true' : 'false');
+      b.addEventListener('click', function () { tgUfuk = h; renderTahmin(st, x, test); });
+      seg.append(b);
+    });
+    box.append(seg);
+
+    var kart = el('div', 'card tg-kart');
+    kart.append(el('div', 'pmeta', tgUfuk + ' işlem günü sonra, yaklaşık ' + gunTxt));
+    kart.append(el('div', 'tg-etiket', 'En olası değer'));
+    var dg = el('div', 'tg-deger', num(z.q50, dpT)); if (x.unit) dg.append(el('small', null, x.unit));
+    kart.append(dg, el('div', 'pmeta', 'Bugün ' + f(px) + ', fark ' + pct(100 * (z.q50 / px - 1), 1)));
+    kart.append(tgCubuk(z, px, f));
+    kart.append(el('div', 'tg-lejant', 'Koyu bölge %50, açık bölge %80 olasılık; çizgi en olası değer, üçgen bugünkü fiyat.'));
+    var ik = el('div', 'tg-ikili');
+    [['Bugünkünden yüksek olma olasılığı', U.yukari, 'up'], ['Bugünkünden düşük olma olasılığı', 1 - U.yukari, 'down']].forEach(function (r) {
+      var c = el('div', 'tg-oran'); c.append(el('span', 'pmeta', r[0]), el('b', r[2], oranTxt(r[1]))); ik.append(c);
+    });
+    kart.append(ik);
+    box.append(kart);
+
+    // Aralıklar: dar olandan genişe, her birinin kendi olasılığı
+    box.append(el('h4', 'yorum-sh', 'Hangi aralıkta olur?'));
+    // Bugünkü fiyatın çevresindeki bantlar: varlığın oynaklığına göre anlamlı olanlar (olasılığı %8–%97); %50 ve %80
+    // aralığına çok yakın olan bant ayrıca yazılmaz. %50'den dar en çok iki, ondan geniş en çok iki bant.
+    var bant = U.bantlar.filter(function (bt) { return bt.o != null && bt.o >= 0.08 && bt.o < 0.97 && Math.abs(bt.o - 0.5) >= 0.05 && Math.abs(bt.o - 0.8) >= 0.05; });
+    var dar = bant.filter(function (bt) { return bt.o < 0.5; }).slice(-2), genis = bant.filter(function (bt) { return bt.o > 0.5; }).slice(0, 2);
+    var satirlar = dar.concat(genis).map(function (bt) {
+      var ep = bt.e * 100;
+      return { a: bt.a, z: bt.z, o: bt.o, not: 'bugünkü fiyatın ±%' + num(ep, ep >= 1 ? 0 : (Math.round(ep * 10) === ep * 10 ? 1 : 2)) + ' çevresi' };
+    });
+    satirlar.push({ a: z.q25, z: z.q75, o: 0.5, not: 'en olası aralık' }, { a: z.q10, z: z.q90, o: 0.8, not: 'geniş aralık' });
+    satirlar.sort(function (p, r) { return p.o - r.o; });
+    var tw = el('div', 'tw'), tbl = el('table', 'tbl tg-tbl'), th = el('thead'), hr = el('tr'), tb = el('tbody');
+    ['Fiyat aralığı', 'Olasılık'].forEach(function (t) { hr.append(el('th', null, t)); });
+    th.append(hr); tbl.append(th);
+    satirlar.forEach(function (r) {
+      var tr = el('tr'), c = el('td', 'wrap'); c.append(el('span', null, num(r.a, dpT) + ' – ' + f(r.z)), el('span', 'kaynak-not', r.not));
+      tr.append(c, el('td', 'tg-o', oranTxt(r.o))); tb.append(tr);
+    });
+    tbl.append(tb); tw.append(tbl); box.append(tw);
+    box.append(el('p', 'pmeta', 'Aralık daraldıkça olasılık düşer. Dar bir aralığa yüksek olasılık vermek yanıltıcı olur; bu yüzden her aralık kendi olasılığıyla yazılır.'));
+
+    // Kullanıcının fiyatı
+    box.append(el('h4', 'yorum-sh', 'Bir fiyatın olasılığı'));
+    var sor = el('div', 'tg-sor'), inp = el('input'), cevap = el('p', 'tg-cevap');
+    inp.type = 'text'; inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('aria-label', 'Fiyat (' + (x.unit || '') + ')');
+    var raw = px * 0.015, mag = Math.pow(10, Math.floor(Math.log10(raw))), adim = raw / mag < 2 ? mag : (raw / mag < 5 ? 2 * mag : 5 * mag), taban = Math.round(px / adim) * adim;
+    var adimDp = adim >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(adim)));
+    inp.placeholder = 'Örn. ' + num(taban + adim, adimDp);
+    if (tgSor[key]) inp.value = tgSor[key];
+    var hesapla = function () {
+      var v = sayiCoz(inp.value); tgSor[key] = inp.value; clear(cevap);
+      if (!(v > 0)) { cevap.textContent = 'Bir fiyat yaz ya da aşağıdakilerden birine dokun.'; return; }
+      var ust = GMITAHMIN.olasilik(U.D, v, null);
+      cevap.append(document.createTextNode(gunTxt + ' civarında ' + num(v, v >= 1000 ? 0 : dpT) + u + ' üstünde olma olasılığı '), el('b', null, oranTxt(ust)),
+        document.createTextNode(', altında olma olasılığı '), el('b', null, oranTxt(1 - ust)), document.createTextNode('.'));
+    };
+    inp.addEventListener('input', hesapla);
+    sor.append(inp);
+    [taban - adim, taban, taban + adim].forEach(function (v) {
+      var c = el('button', 'btn btn-ghost btn-sm', num(v, adimDp)); c.type = 'button';
+      c.addEventListener('click', function () { inp.value = num(v, adimDp); hesapla(); });
+      sor.append(c);
+    });
+    box.append(sor, cevap);
+    hesapla();
+
+    // Seviyeler
+    if (O.degme.length) {
+      box.append(el('h4', 'yorum-sh', '20 işlem günü içinde seviyeye en az bir kez değme olasılığı'));
+      var ul2 = el('ul', 'yorum-list');
+      O.degme.forEach(function (d) { ul2.append(el('li', null, d.ad + ', ' + f(d.v) + ': ' + oranTxt(d.o))); });
+      box.append(ul2);
+    }
+
+    // Güvenilirlik
+    var G2 = O.guven && O.guven['h' + tgUfuk];
+    if (G2 && G2.b80 != null) {
+      box.append(el('h4', 'yorum-sh', 'Bu hesap geçmişte ne kadar tuttu?'));
+      var yuz = function (v) { return Math.round(v * 100); };
+      var t2 = 'Son ' + num(O.yil, 1) + ' yılda bu yöntemle kurulan %80\'lik aralıklar, ' + tgUfuk + ' işlem günü sonrasında fiyatı her 100 tahminden ' + yuz(G2.b80) + ' tanesinde yakaladı' +
+        (G2.b50 != null ? '; %50\'lik aralıklar ' + yuz(G2.b50) + ' tanesinde' : '') + ' (' + num(G2.n, 0) + ' gün' + (G2.ham ? ', ayarsız' : ', her gün yalnız o güne kadarki sonuçlarla') + ').';
+      box.append(el('p', 'tg-guven', t2));
+      if (G2.b80 < 0.7) box.append(el('p', 'note', 'Bu varlıkta fiyat geçmişte aralığın dışına sık çıktı; olasılıkları temkinli oku.'));
+      box.append(el('p', 'pmeta', 'Uygulama ana varlıklar için her günün aralığını kaydeder ve vadesi gelince tutup tutmadığına bakar (Analiz → Karne).'));
+    }
+
+    // Nasıl hesaplanır
+    var det = el('details', 'tg-nasil'), sm = el('summary', null, 'Nasıl hesaplanır?');
+    det.append(sm);
+    det.append(el('p', 'sub', 'Son ' + num(O.yil, 1) + ' yılın ' + tgUfuk + ' günlük fiyat değişimleri sıralanır ve bugünkü oynaklığa göre ölçeklenir (bugün oynaklık geçmiş ortalamanın ' + num(O.vr, 2) + ' katı). Olasılık, geçmişte bu büyüklükte hareketlerin ne sıklıkla görüldüğüdür. Aralıklar, bu varlığın geçmişinde söylendiği oranda tutacak biçimde ayarlanır; grafikteki mavi koni aynı hesaptır. Ani haber ve şoklarda fiyat aralıkların dışına çıkabilir.'));
+    var ul3 = el('ul', 'yorum-list');
+    O.teknik.forEach(function (t) { ul3.append(el('li', null, t)); });
+    det.append(ul3);
+    box.append(det);
   }
   // Tüm göstergeler tablosu
   function renderInd(st) {

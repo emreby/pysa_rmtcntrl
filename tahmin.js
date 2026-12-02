@@ -59,6 +59,41 @@
     return { fiyat: px, vr: vr, gun: end - from, son: son, H: H, ayarli: !!(kal && kal.h20 && isNum(kal.h20.k80)) };
   }
 
+  // h gün sonraki olası getiri dağılımı: koninin kullandığı geçmiş getiriler, aynı oynaklık ölçeği ve aynı ayar katsayıları
+  // (%50'lik bölgede k50, %80 ve dışında k80, arada doğrusal geçiş). Koninin %10/%25/%50/%75/%90 değerleriyle tutarlıdır.
+  function dagilim(b, h, opt) {
+    opt = opt || {};
+    var end = b.length - 1, from = Math.max(0, end - PENCERE);
+    if (end - from < 150) return null;
+    var c = b.map(function (x) { return x.c; }), r = getiriler(c, from, end, h);
+    if (r.length < 100) return null;
+    var vr = volOran(b, end, from), med = q(r, 0.5), k80 = kAt(opt.kal, h, 'k80'), k50 = kAt(opt.kal, h, 'k50'), n = r.length, out = [], once = -Infinity;
+    if (k50 > k80 * 1.4) k50 = k80;  // olağan dışı ayarda iç ve dış aralık birbirini kesmesin
+    for (var i = 0; i < n; i++) {
+      var L = Math.abs(2 * i / (n - 1) - 1), w = Math.max(0, Math.min(1, (L - 0.5) / 0.3)), v = med + (r[i] - med) * vr * (k50 + (k80 - k50) * w);
+      if (v < once) v = once;
+      out.push(v); once = v;
+    }
+    return { px: c[end], t: b[end].t, h: h, r: out, n: n, vr: vr };
+  }
+  // Getiri eşiğinin üstünde kalma olasılığı (q() ile aynı ara değer kuralı: i. sıradaki değerin olasılık konumu i/(n−1))
+  function ustOran(D, x) {
+    var r = D.r, n = r.length;
+    if (x <= r[0]) return 1;
+    if (x >= r[n - 1]) return 0;
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (r[m] <= x) lo = m; else hi = m; }
+    var f = r[hi] > r[lo] ? (x - r[lo]) / (r[hi] - r[lo]) : 1;
+    return 1 - (lo + f) / (n - 1);
+  }
+  // Fiyatın h gün sonra [alt, ust] arasında olma olasılığı (alt ya da ust boş bırakılabilir)
+  function olasilik(D, alt, ust) {
+    if (!D) return null;
+    var pa = isNum(alt) && alt > 0 ? ustOran(D, Math.log(alt / D.px)) : 1, pz = isNum(ust) && ust > 0 ? ustOran(D, Math.log(ust / D.px)) : 0;
+    return Math.max(0, Math.min(1, pa - pz));
+  }
+  function fiyatAt(D, p) { return D.px * Math.exp(q(D.r, p)); }
+
   // h gün içinde seviyeye en az bir kez değme olasılığı (geçmiş pencere, oynaklık oranıyla)
   function degme(b, seviye, h, opt) {
     opt = opt || {};
@@ -206,5 +241,33 @@
     return { koni: K, satir: satir };
   }
 
-  window.GMITAHMIN = { koni: koni, degme: degme, test: test, gunluk: gunluk, karne: karne, yorum: yorum };
+  /* ---------------- sade özet (varlık sayfası) ----------------
+     Her ufuk için: en olası değer (ortanca), %50 ve %80 aralıkları, bugünkünden yüksek olma olasılığı,
+     bugünkü fiyatın ±%1/±%2/±%3 çevresinde kalma olasılıkları; seviyelere 20 gün içinde değme olasılıkları;
+     yöntemin geçmişte tutma oranı. Teknik ayrıntılar (oynaklık oranı, ayar katsayısı, yön isabeti) ayrı listede. */
+  function ozet(b, ctx) {
+    ctx = ctx || {};
+    var Y = yorum(b, ctx);
+    if (!Y) return null;
+    var K = Y.koni, px = K.fiyat, ufuk = {};
+    [5, 20].forEach(function (h) {
+      var D = dagilim(b, h, { kal: ctx.test });
+      if (!D) return;
+      // gösterilen aralıklar olasılıklarla birebir aynı dağılımdan
+      var z = { q10: fiyatAt(D, 0.1), q25: fiyatAt(D, 0.25), q50: fiyatAt(D, 0.5), q75: fiyatAt(D, 0.75), q90: fiyatAt(D, 0.9) };
+      var bantlar = [0.0025, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1].map(function (e) { return { e: e, a: px * (1 - e), z: px * (1 + e), o: olasilik(D, px * (1 - e), px * (1 + e)) }; });
+      ufuk[h] = { D: D, z: z, yukari: olasilik(D, px, null), bantlar: bantlar };
+    });
+    var seviyeler = (ctx.seviyeler || []).filter(function (s) { return isNum(s.v) && Math.abs(s.v / px - 1) > 0.002 && Math.abs(s.v / px - 1) < 0.25; });
+    var dg = seviyeler.map(function (s) { var p = degme(b, s.v, 20); return p == null ? null : { ad: s.ad, v: s.v, o: p }; }).filter(Boolean);
+    var T = ctx.test && ctx.test.h20 ? ctx.test : null, guven = null;
+    if (T) {
+      var g5 = T.h5 && T.h5.nk >= 60 && isNum(T.h5.b80k) ? T.h5 : null, g20 = T.h20.nk >= 60 && isNum(T.h20.b80k) ? T.h20 : null;
+      guven = { h5: g5 ? { b80: g5.b80k, b50: g5.b50k, n: g5.nk } : (T.h5 ? { b80: T.h5.b80, b50: T.h5.b50, n: T.h5.n, ham: true } : null),
+                h20: g20 ? { b80: g20.b80k, b50: g20.b50k, n: g20.nk } : { b80: T.h20.b80, b50: T.h20.b50, n: T.h20.n, ham: true } };
+    }
+    return { px: px, t: b[b.length - 1].t, yil: Math.round(K.gun / 252 * 10) / 10, vr: K.vr, ufuk: ufuk, degme: dg, guven: guven, teknik: Y.satir };
+  }
+
+  window.GMITAHMIN = { koni: koni, degme: degme, test: test, gunluk: gunluk, karne: karne, yorum: yorum, dagilim: dagilim, olasilik: olasilik, fiyatAt: fiyatAt, ozet: ozet };
 })();
