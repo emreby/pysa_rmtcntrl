@@ -110,7 +110,8 @@
         } catch (e) { /* yok say */ }
       }, 1200);
     }
-    renderHeader(); renderPano(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
+    renderHeader(); renderPano(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold();
+    if (!$('v-altin').hidden && sonAlt.altin === 'fiyatlar') renderSikkeTahmin(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
     try { document.dispatchEvent(new CustomEvent('gmi:data')); } catch (e) { /* yok say */ }
   }
 
@@ -403,7 +404,7 @@
       yeni[x[0]] = satis;
       tr.append(ad, el('td', 'pano-v', alis != null ? num(alis, x[3]) : '—'), el('td', 'pano-v', num(satis, x[3])),
         el('td', 'pano-chg ' + dir(chg), chg == null ? '' : pct(chg)));
-      tr.addEventListener('click', function () { openChart(x[2]); });
+      tr.addEventListener('click', function () { if (x[0] === 'ceyrek') sikkeAc('CEYREK'); else openChart(x[2]); });
       tb.append(tr);
     });
     panoOnce = yeni;
@@ -500,8 +501,9 @@
     });
     var tb = clear($('coins').tBodies[0]);
     gold.filter(function (r) { return (r.order || 0) >= 10; }).sort(function (a, b) { return a.order - b.order; }).forEach(function (r) {
-      var tr = el('tr');
+      var tr = el('tr', SIKKE_AD[r.metric] ? 'tap' : null);
       tr.append(td(r.label), td(num(r.bid, 0)), td(num(r.ask, 0)), td(num(r.theo, 0)), td(pct(r.diff_bid_pct)), td(pct(r.diff_ask_pct)), td(r.time || ''));
+      if (SIKKE_AD[r.metric]) tr.addEventListener('click', function () { sikkeAc(r.metric); });
       tb.append(tr);
     });
     renderLadder();
@@ -970,29 +972,42 @@
     var O = GMITAHMIN.ozet(st.seri, { dp: x.dp, unit: x.unit, seviyeler: sv, test: test });
     box.hidden = !O;
     if (!O) return;
-    var px = O.px, dpT = px >= 1000 ? 0 : (px >= 10 ? 2 : x.dp), u = x.unit ? ' ' + x.unit : '';
-    var f = function (v) { return num(v, dpT) + u; };
-    var a = (GA && GA.assets && GA.assets[key]) || {}, herGun = key === 'BTC' || a.group === 'Kripto';
-    if (!O.ufuk[tgUfuk]) tgUfuk = O.ufuk[5] ? 5 : 20;
-    var U = O.ufuk[tgUfuk];
-    if (!U) { box.hidden = true; return; }
-    var z = U.z, gunTxt = hedefGun(O.t, tgUfuk, herGun);
-
+    var a = (GA && GA.assets && GA.assets[key]) || {};
     box.append(el('h3', 'yorum-h', 'Gelecek görünümü'));
     box.append(el('p', 'pmeta', 'Geçmiş fiyat hareketlerine ve bugünkü oynaklığa göre hesaplanan olasılıklar. Kesin tahmin değildir.'));
+    var ok = tahminBolum(box, O, { taban: O.px, dp: x.dp, unit: x.unit, herGun: key === 'BTC' || a.group === 'Kripto', sorKey: key, seviye: true,
+      yenile: function () { renderTahmin(st, x, test); } });
+    if (key === 'GRAM' && ok) {
+      var lnk = el('button', 'btn btn-ghost btn-sm', 'Çeyrek ve tam altın için olasılıklar'); lnk.type = 'button';
+      lnk.addEventListener('click', function () { sikkeAc(sikkeSec.k); });
+      box.append(lnk);
+    }
+    if (!ok) box.hidden = true;
+  }
+  /* Ortak gelecek görünümü gövdesi. O: GMITAHMIN.ozet sonucu (kendi serisinin fiyatına göre).
+     o.taban: gösterilecek bugünkü fiyat; başka bir ürüne (çeyrek, tam) uygulanınca tüm fiyatlar taban/O.px oranında ölçeklenir,
+     olasılıklar aynı kalır (aynı oranda hareket varsayımı). o.seviye: destek/direnç değme olasılıkları yazılsın mı. */
+  function tahminBolum(box, O, o) {
+    var s = o.taban / O.px, px = o.taban, dpT = px >= 1000 ? 0 : (px >= 10 ? 2 : (o.dp == null ? 2 : o.dp)), u = o.unit ? ' ' + o.unit : '';
+    var f = function (v) { return num(v, dpT) + u; };
+    if (!O.ufuk[tgUfuk]) tgUfuk = O.ufuk[5] ? 5 : 20;
+    var U = O.ufuk[tgUfuk];
+    if (!U || !(s > 0)) return false;
+    var z0 = U.z, z = { q10: z0.q10 * s, q25: z0.q25 * s, q50: z0.q50 * s, q75: z0.q75 * s, q90: z0.q90 * s }, gunTxt = hedefGun(O.t, tgUfuk, o.herGun);
+
     var seg = el('div', 'segbar tg-seg');
     [5, 20].forEach(function (h) {
       if (!O.ufuk[h]) return;
       var b = el('button', null, h + ' işlem günü'); b.type = 'button'; b.setAttribute('aria-selected', h === tgUfuk ? 'true' : 'false');
-      b.addEventListener('click', function () { tgUfuk = h; renderTahmin(st, x, test); });
+      b.addEventListener('click', function () { tgUfuk = h; o.yenile(); });
       seg.append(b);
     });
     box.append(seg);
 
     var kart = el('div', 'card tg-kart');
     kart.append(el('div', 'pmeta', tgUfuk + ' işlem günü sonra, yaklaşık ' + gunTxt));
-    kart.append(el('div', 'tg-etiket', 'En olası değer'));
-    var dg = el('div', 'tg-deger', num(z.q50, dpT)); if (x.unit) dg.append(el('small', null, x.unit));
+    kart.append(el('div', 'tg-etiket', o.etiket || 'En olası değer'));
+    var dg = el('div', 'tg-deger', num(z.q50, dpT)); if (o.unit) dg.append(el('small', null, o.unit));
     kart.append(dg, el('div', 'pmeta', 'Bugün ' + f(px) + ', fark ' + pct(100 * (z.q50 / px - 1), 1)));
     kart.append(tgCubuk(z, px, f));
     kart.append(el('div', 'tg-lejant', 'Koyu bölge %50, açık bölge %80 olasılık; çizgi en olası değer, üçgen bugünkü fiyat.'));
@@ -1003,15 +1018,13 @@
     kart.append(ik);
     box.append(kart);
 
-    // Aralıklar: dar olandan genişe, her birinin kendi olasılığı
+    // Aralıklar: dar olandan genişe, her birinin kendi olasılığı. Bantlar bugünkü fiyata göre yüzde olduğu için ölçekten bağımsız.
     box.append(el('h4', 'yorum-sh', 'Hangi aralıkta olur?'));
-    // Bugünkü fiyatın çevresindeki bantlar: varlığın oynaklığına göre anlamlı olanlar (olasılığı %8–%97); %50 ve %80
-    // aralığına çok yakın olan bant ayrıca yazılmaz. %50'den dar en çok iki, ondan geniş en çok iki bant.
     var bant = U.bantlar.filter(function (bt) { return bt.o != null && bt.o >= 0.08 && bt.o < 0.97 && Math.abs(bt.o - 0.5) >= 0.05 && Math.abs(bt.o - 0.8) >= 0.05; });
     var dar = bant.filter(function (bt) { return bt.o < 0.5; }).slice(-2), genis = bant.filter(function (bt) { return bt.o > 0.5; }).slice(0, 2);
     var satirlar = dar.concat(genis).map(function (bt) {
       var ep = bt.e * 100;
-      return { a: bt.a, z: bt.z, o: bt.o, not: 'bugünkü fiyatın ±%' + num(ep, ep >= 1 ? 0 : (Math.round(ep * 10) === ep * 10 ? 1 : 2)) + ' çevresi' };
+      return { a: px * (1 - bt.e), z: px * (1 + bt.e), o: bt.o, not: 'bugünkü fiyatın ±%' + num(ep, ep >= 1 ? 0 : (Math.round(ep * 10) === ep * 10 ? 1 : 2)) + ' çevresi' };
     });
     satirlar.push({ a: z.q25, z: z.q75, o: 0.5, not: 'en olası aralık' }, { a: z.q10, z: z.q90, o: 0.8, not: 'geniş aralık' });
     satirlar.sort(function (p, r) { return p.o - r.o; });
@@ -1025,18 +1038,18 @@
     tbl.append(tb); tw.append(tbl); box.append(tw);
     box.append(el('p', 'pmeta', 'Aralık daraldıkça olasılık düşer. Dar bir aralığa yüksek olasılık vermek yanıltıcı olur; bu yüzden her aralık kendi olasılığıyla yazılır.'));
 
-    // Kullanıcının fiyatı
+    // Kullanıcının fiyatı (ölçekli üründe gram karşılığına çevrilerek)
     box.append(el('h4', 'yorum-sh', 'Bir fiyatın olasılığı'));
     var sor = el('div', 'tg-sor'), inp = el('input'), cevap = el('p', 'tg-cevap');
-    inp.type = 'text'; inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('aria-label', 'Fiyat (' + (x.unit || '') + ')');
+    inp.type = 'text'; inp.setAttribute('inputmode', 'decimal'); inp.setAttribute('aria-label', 'Fiyat (' + (o.unit || '') + ')');
     var raw = px * 0.015, mag = Math.pow(10, Math.floor(Math.log10(raw))), adim = raw / mag < 2 ? mag : (raw / mag < 5 ? 2 * mag : 5 * mag), taban = Math.round(px / adim) * adim;
     var adimDp = adim >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(adim)));
     inp.placeholder = 'Örn. ' + num(taban + adim, adimDp);
-    if (tgSor[key]) inp.value = tgSor[key];
+    if (tgSor[o.sorKey]) inp.value = tgSor[o.sorKey];
     var hesapla = function () {
-      var v = sayiCoz(inp.value); tgSor[key] = inp.value; clear(cevap);
+      var v = sayiCoz(inp.value); tgSor[o.sorKey] = inp.value; clear(cevap);
       if (!(v > 0)) { cevap.textContent = 'Bir fiyat yaz ya da aşağıdakilerden birine dokun.'; return; }
-      var ust = GMITAHMIN.olasilik(U.D, v, null);
+      var ust = GMITAHMIN.olasilik(U.D, v / s, null);
       cevap.append(document.createTextNode(gunTxt + ' civarında ' + num(v, v >= 1000 ? 0 : dpT) + u + ' üstünde olma olasılığı '), el('b', null, oranTxt(ust)),
         document.createTextNode(', altında olma olasılığı '), el('b', null, oranTxt(1 - ust)), document.createTextNode('.'));
     };
@@ -1050,35 +1063,78 @@
     box.append(sor, cevap);
     hesapla();
 
-    // Seviyeler
-    if (O.degme.length) {
+    if (o.seviye && O.degme.length) {
       box.append(el('h4', 'yorum-sh', '20 işlem günü içinde seviyeye en az bir kez değme olasılığı'));
       var ul2 = el('ul', 'yorum-list');
       O.degme.forEach(function (d) { ul2.append(el('li', null, d.ad + ', ' + f(d.v) + ': ' + oranTxt(d.o))); });
       box.append(ul2);
     }
 
-    // Güvenilirlik
     var G2 = O.guven && O.guven['h' + tgUfuk];
     if (G2 && G2.b80 != null) {
       box.append(el('h4', 'yorum-sh', 'Bu hesap geçmişte ne kadar tuttu?'));
       var yuz = function (v) { return Math.round(v * 100); };
-      var t2 = 'Son ' + num(O.yil, 1) + ' yılda bu yöntemle kurulan %80\'lik aralıklar, ' + tgUfuk + ' işlem günü sonrasında fiyatı her 100 tahminden ' + yuz(G2.b80) + ' tanesinde yakaladı' +
+      var t2 = (o.guvenOn || '') + 'Son ' + num(O.yil, 1) + ' yılda bu yöntemle kurulan %80\'lik aralıklar, ' + tgUfuk + ' işlem günü sonrasında fiyatı her 100 tahminden ' + yuz(G2.b80) + ' tanesinde yakaladı' +
         (G2.b50 != null ? '; %50\'lik aralıklar ' + yuz(G2.b50) + ' tanesinde' : '') + ' (' + num(G2.n, 0) + ' gün' + (G2.ham ? ', ayarsız' : ', her gün yalnız o güne kadarki sonuçlarla') + ').';
       box.append(el('p', 'tg-guven', t2));
       if (G2.b80 < 0.7) box.append(el('p', 'note', 'Bu varlıkta fiyat geçmişte aralığın dışına sık çıktı; olasılıkları temkinli oku.'));
       box.append(el('p', 'pmeta', 'Uygulama ana varlıklar için her günün aralığını kaydeder ve vadesi gelince tutup tutmadığına bakar (Analiz → Karne).'));
     }
 
-    // Nasıl hesaplanır
     var det = el('details', 'tg-nasil'), sm = el('summary', null, 'Nasıl hesaplanır?');
     det.append(sm);
-    det.append(el('p', 'sub', 'Son ' + num(O.yil, 1) + ' yılın ' + tgUfuk + ' günlük fiyat değişimleri sıralanır ve bugünkü oynaklığa göre ölçeklenir (bugün oynaklık geçmiş ortalamanın ' + num(O.vr, 2) + ' katı). Olasılık, geçmişte bu büyüklükte hareketlerin ne sıklıkla görüldüğüdür. Aralıklar, bu varlığın geçmişinde söylendiği oranda tutacak biçimde ayarlanır; grafikteki mavi koni aynı hesaptır. Ani haber ve şoklarda fiyat aralıkların dışına çıkabilir.'));
+    det.append(el('p', 'sub', (o.nasilOn || '') + 'Son ' + num(O.yil, 1) + ' yılın ' + tgUfuk + ' günlük fiyat değişimleri sıralanır ve bugünkü oynaklığa göre ölçeklenir (bugün oynaklık geçmiş ortalamanın ' + num(O.vr, 2) + ' katı). Olasılık, geçmişte bu büyüklükte hareketlerin ne sıklıkla görüldüğüdür. Aralıklar, geçmişte söylendiği oranda tutacak biçimde ayarlanır; grafikteki mavi koni aynı hesaptır. Ani haber ve şoklarda fiyat aralıkların dışına çıkabilir.'));
     var ul3 = el('ul', 'yorum-list');
     O.teknik.forEach(function (t) { ul3.append(el('li', null, t)); });
     det.append(ul3);
     box.append(det);
+    return true;
   }
+
+  /* ---------- çeyrek, yarım, tam ve Ata altını için olasılıklar (Altın → Fiyatlar) ----------
+     Sikkelerin uygulamada geçmiş fiyat serisi yok. Olasılıklar gram altının (teorik gram serisi) hareketinden,
+     seçilen sikkenin bugünkü Truncgil fiyatına uygulanır: sikke fiyatı gram altınla aynı oranda hareket eder varsayılır. */
+  var sikkeSec = { k: 'CEYREK', taraf: 'satis' };
+  var SIKKE_AD = { CEYREK: 'Çeyrek', YARIM: 'Yarım', TAM: 'Tam', ATA: 'Ata' };
+  function sikkeAc(k) {
+    if (k) sikkeSec.k = k;
+    if (acikMi('chart-sheet')) closeChart();
+    go('altin/fiyatlar');
+    setTimeout(function () { renderSikkeTahmin(); var h = $('sikke-tahmin-bas'); if (h && h.scrollIntoView) h.scrollIntoView({ block: 'start' }); }, 80);
+  }
+  function renderSikkeTahmin() {
+    var box = $('sikke-tahmin');
+    if (!box) return;
+    clear(box);
+    var coins = rows('gold').filter(function (r) { return (r.order || 0) >= 10 && r.bid != null && r.ask != null && SIKKE_AD[r.metric]; }).sort(function (a, b) { return a.order - b.order; });
+    if (!coins.length) { box.append(el('p', 'sub', state.data ? 'Sikke fiyatları (Truncgil) alınamadı; olasılık hesaplanamıyor.' : 'Fiyatlar yükleniyor…')); return; }
+    var ser = GA && GA.seriesFor ? GA.seriesFor('GRAM') : null, bars = ser && ser.d;
+    var O = bars && bars.length >= 160 && window.GMITAHMIN && GMITAHMIN.ozet ? GMITAHMIN.ozet(bars, { dp: 0, unit: 'TL', seviyeler: [], test: koniAyar('GRAM', bars) }) : null;
+    if (!O) { box.append(el('p', 'sub', 'Gram altının geçmiş verisi telefona çekilince olasılıklar burada görünür.')); return; }
+    if (!coins.some(function (r) { return r.metric === sikkeSec.k; })) sikkeSec.k = coins[0].metric;
+    var c = coins.filter(function (r) { return r.metric === sikkeSec.k; })[0];
+    var secim = el('div', 'segbar tg-seg'); secim.setAttribute('role', 'tablist'); secim.setAttribute('aria-label', 'Sikke');
+    coins.forEach(function (r) {
+      var b = el('button', null, SIKKE_AD[r.metric]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', r.metric === c.metric ? 'true' : 'false');
+      b.addEventListener('click', function () { sikkeSec.k = r.metric; renderSikkeTahmin(); });
+      secim.append(b);
+    });
+    var taraf = el('div', 'chips');
+    [['satis', 'Satış fiyatıyla'], ['alis', 'Alış fiyatıyla']].forEach(function (t) {
+      var b = el('button', null, t[1]); b.type = 'button'; b.setAttribute('aria-pressed', sikkeSec.taraf === t[0] ? 'true' : 'false');
+      b.addEventListener('click', function () { sikkeSec.taraf = t[0]; renderSikkeTahmin(); });
+      taraf.append(b);
+    });
+    var tbn = sikkeSec.taraf === 'alis' ? c.bid : c.ask;
+    box.append(secim, taraf, el('p', 'pmeta', c.label + ' bugün: alış ' + num(c.bid, 0) + ' TL, satış ' + num(c.ask, 0) + ' TL (Truncgil, ' + (c.time || '') + '). ' +
+      (sikkeSec.taraf === 'alis' ? 'Hesap alış fiyatıyla: kuyumcunun senden alacağı fiyat.' : 'Hesap satış fiyatıyla: kuyumcudan alırken ödenen fiyat.')));
+    tahminBolum(box, O, { taban: tbn, dp: 0, unit: 'TL', herGun: false, sorKey: 'sikke:' + c.metric + ':' + sikkeSec.taraf, seviye: false,
+      etiket: 'En olası ' + (sikkeSec.taraf === 'alis' ? 'alış' : 'satış') + ' fiyatı', guvenOn: 'Gram altın için: ',
+      nasilOn: 'Hesap gram altının hareketinden yapılır ve seçilen altının bugünkü fiyatına uygulanır. ', yenile: renderSikkeTahmin });
+    box.append(el('p', 'pmeta', 'Çeyrek, yarım, tam ve Ata altının uygulamada geçmiş fiyat serisi yok. Olasılıklar gram altının son ' + num(O.yil, 1) +
+      ' yıllık hareketinden hesaplanır; sikke fiyatının gram altınla aynı oranda hareket ettiği varsayılır. İşçilik ve kuyumcu farkı değişirse gerçek fiyat biraz farklı olabilir.'));
+  }
+
   // Tüm göstergeler tablosu
   function renderInd(st) {
     var det = $('ch-ind'), body = clear($('ch-ind-body')), T = st && st.form && st.form.gostergeler;
@@ -1458,6 +1514,7 @@
       if (aktifCip && aktifCip.scrollIntoView) aktifCip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     if (v === 'altin' && sb === 'seviyeler') renderLadder();
+    if (v === 'altin' && sb === 'fiyatlar') renderSikkeTahmin();
     if (v === 'ozet' && state.data) { renderOzetKartlar(); renderIzlenen(); }
     return r;
   }

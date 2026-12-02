@@ -568,3 +568,5 @@ details.bk-ekle > summary, .kaynak-tum > summary, .terms > summary, .ind-det > s
 .tg-guven { font-size: 14px; margin: 4px 0 6px; }
 .tg-nasil { margin: 16px 0 4px; }
 .tg-nasil > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
+#sikke-tahmin-bas { scroll-margin-top: 84px; }
+#sikke-tahmin .chips { margin: 2px 0 6px; }
