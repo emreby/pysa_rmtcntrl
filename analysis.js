@@ -182,10 +182,11 @@
     var p = f(r.price_engine), s50 = f(r.sma50), s200 = f(r.sma200), adx = f(r.adx), pdi = f(r.pdi), mdi = f(r.mdi);
     if ([p, s50, s200].some(function (x) { return x == null; })) return 'veri yetersiz';
     var strong = adx != null && adx >= 25;
-    if (p > s50 && p > s200) return s50 > s200 ? (strong && pdi > mdi ? 'Güçlü yükseliş' : 'Yükseliş') : 'Yükselişe dönüş (SMA50<SMA200)';
-    if (p < s50 && p < s200) return s50 < s200 ? (strong && mdi > pdi ? 'Güçlü düşüş' : 'Düşüş') : 'Düşüşe dönüş (SMA50>SMA200)';
-    if (p > s200) return 'Uzun vade yukarı, kısa vade düzeltme';
-    return 'Uzun vade aşağı, kısa vade tepki';
+    // 50 ve 200 günlük ortalamalara bakar: uzun vadeli yönü anlatır, kısa vadeli toparlanmaları geç gösterir
+    if (p > s50 && p > s200) return s50 > s200 ? (strong && pdi > mdi ? 'Uzun vadede güçlü yükseliş' : 'Uzun vadede yükseliş') : 'Yükselişe dönüş denemesi';
+    if (p < s50 && p < s200) return s50 < s200 ? (strong && mdi > pdi ? 'Uzun vadede güçlü düşüş' : 'Uzun vadede düşüş') : 'Düşüşe dönüş riski';
+    if (p > s200) return 'Uzun vadede yükseliş, kısa vadede düzeltme';
+    return 'Uzun vadede düşüş, kısa vadede tepki';
   }
   function rsiState(x) {
     if (x == null) return '—';
@@ -236,8 +237,8 @@
     else code = 'NOTR';
     var notes = [], dp = (A[t.key] || {}).dp;
     var s1 = t.msup[0], r1 = t.mres[0];
-    if (ds != null && ds >= 3 && ss != null && ss <= -2) notes.push('Günlük görünüm pozitif ama kısa vade (4 saat, 1 saat) negatif: çelişkili.');
-    if (ds != null && ds <= -3 && ss != null && ss >= 2) notes.push('Günlük görünüm negatif ama kısa vade pozitif: tepki yükselişi olabilir.');
+    if (ds != null && ds >= 3 && ss != null && ss <= -2) notes.push('Günlük görünüm pozitif ama gün içi grafikler (4 saat, 1 saat) negatif: çelişkili.');
+    if (ds != null && ds <= -3 && ss != null && ss >= 2) notes.push('Günlük görünüm negatif ama gün içi grafikler (4 saat, 1 saat) pozitif: tepki yükselişi olabilir.');
     if ((code === 'AL' || code === 'GAL') && t.rsi != null && t.rsi >= 70) notes.push('RSI aşırı alım bölgesinde: geri çekilme riski yüksek.');
     if ((code === 'SAT' || code === 'GSAT') && t.rsi != null && t.rsi <= 30) notes.push('RSI aşırı satım bölgesinde: tepki yükselişi riski yüksek.');
     if (t.adx != null && t.adx < 20) notes.push('ADX ' + tr(t.adx, 0) + ': trend zayıf, eğilim etiketleri daha sık yanılabilir.');

@@ -110,7 +110,7 @@
         } catch (e) { /* yok say */ }
       }, 1200);
     }
-    renderHeader(); renderPano(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold();
+    renderHeader(); renderPano(); renderGunOzet(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold();
     if (!$('v-altin').hidden && sonAlt.altin === 'fiyatlar') renderSikkeTahmin(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
     try { document.dispatchEvent(new CustomEvent('gmi:data')); } catch (e) { /* yok say */ }
   }
@@ -377,6 +377,90 @@
       groups[g].forEach(function (r) { l.append(qrow(satirVerisi(r))); });
       box.append(l);
     });
+  }
+
+  /* ---------- Özet: bugünün özeti ----------
+     Altın, döviz, borsa ve kripto için birer satır: bugünkü ve iki haftalık değişim, üç vade, (altında) 5 işlem günü
+     sonra yükselme olasılığı ve etiketin eşiği; son 24 saatin uyarısı ve sıradaki önemli veri. Kurallarla yazılır. */
+  var YO_ON = {};
+  function yukselmeOlasiligi(key, hesapla) {
+    if (!window.GMITAHMIN || !GMITAHMIN.dagilim) return null;
+    var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, bars = ser && ser.d;
+    if (!bars || bars.length < 160) return null;
+    var id = bars.length + ':' + bars[bars.length - 1].t + ':' + bars[bars.length - 1].c;
+    if (YO_ON[key] && YO_ON[key].id === id) return YO_ON[key].o;
+    if (!hesapla) return undefined;
+    var D = GMITAHMIN.dagilim(bars, 5, { kal: koniAyar(key, bars) }), o = D ? GMITAHMIN.olasilik(D, D.px, null) : null;
+    YO_ON[key] = { id: id, o: o };
+    return o;
+  }
+  var goBekle = null;
+  function renderGunOzet() {
+    var box = $('gun-ozet');
+    if (!state.data) { box.hidden = true; return; }
+    clear(box);
+    var bas = el('div', 'go-bas'), st = status().updated_trt; bas.append(el('h2', 'h2', 'Bugünün özeti'));
+    if (st) bas.append(el('span', 'pmeta', when(st) + ' verileriyle'));
+    box.append(bas);
+    var TG = state.data.local, eksik = false;
+    var bugun = function (key, tgKey) { var v = TG && tgKey && TG[tgKey] ? TG[tgKey][2] : null; if (v == null) { var t = GA && GA.techFor ? GA.techFor(key) : null; v = t ? t.chg : null; } return v; };
+    // her satır: ad ve bugünkü değişim; kısa, orta, uzun vade; ileriye dönük tek iki cümle
+    var satir = function (key, ad, chg, V, metin) {
+      var b = el('button', 'go-satir'); b.type = 'button';
+      b.addEventListener('click', function () { openChart(key); });
+      var ust = el('div', 'go-ust'), sag = el('span', 'go-gun');
+      sag.append(document.createTextNode('bugün'), el('span', 'chgpill ' + dir(chg), pct(chg, Math.abs(chg) < 0.1 ? 2 : 1)));
+      ust.append(el('span', 'go-ad', ad), sag);
+      var vd = el('div', 'go-vade');
+      [['Kısa', V.kisa, true], ['Orta', V.orta], ['Uzun', V.uzun]].forEach(function (x) {
+        var k = vadeKelime(x[1], x[2]); if (!k) return;
+        var s = el('span', dir(x[1]), x[0] + ' ' + (x[1] === 1 ? '▲' : (x[1] === -1 ? '▼' : '▬')));
+        s.setAttribute('aria-label', x[0] + ' vade: ' + k); vd.append(s);
+      });
+      b.append(ust, vd, el('div', 'go-metin', metin));
+      box.append(b);
+    };
+    var gunAd = function (key) { return key === 'BTC' ? '5 gün' : '5 işlem günü'; };
+    var ileri = function (key, V, esikF) {
+      var m = (key === 'BTC' ? '10 günde ' : '2 haftada ') + pct(V.ch10, 1) + '.', o = yukselmeOlasiligi(key, false);
+      if (o === undefined) eksik = true;
+      else if (o != null) m += ' ' + gunAd(key) + ' sonra bugünkünden yüksek olma olasılığı ' + oranTxt(o) + '.';
+      var es = esikF ? vadeEsik(V, esikF, true)[0] : null;
+      return es ? m + ' ' + es : m;
+    };
+    [['GRAM', 'Gram altın', 'gram', function (v) { return num(v, 0) + '\u00a0TL'; }], ['USDTRY', 'Dolar', 'usd', null], ['XU100', 'BIST 100', null, null], ['BTC', 'Bitcoin', null, null]].forEach(function (g) {
+      var V = vadeler(g[0]); if (!V) return;
+      satir(g[0], g[1], bugun(g[0], g[2]), V, ileri(g[0], V, g[3]));
+    });
+    // Dikkat: son 24 saatin uyarıları, çalan alarmlar, sıradaki önemli veri
+    var dikkat = [], uy = [], simdi = Date.now();
+    rows('alerts').forEach(function (a) {
+      var tt = Date.parse(String(a.time_trt || a.time || '').slice(0, 16).replace(' ', 'T') + ':00+03:00'), bs = String(a.title || '');
+      if (!isFinite(tt) || simdi - tt >= 864e5 || uy.length >= 2 || !bs) return;
+      uy.push((a.asset ? a.asset + ' ' + bs.charAt(0).toLocaleLowerCase('tr-TR') : bs.charAt(0)) + bs.slice(1));
+    });
+    if (uy.length) dikkat.push('Son 24 saatin ' + (uy.length > 1 ? 'uyarıları: ' : 'uyarısı: ') + uy.join('; ') + '.');
+    var ao = window.GMIALARM && GMIALARM.ozet ? GMIALARM.ozet() : null;
+    if (ao && ao.calan) dikkat.push(ao.calan + ' fiyat alarmın çaldı.');
+    var sira = rows('agenda').filter(function (a) { return a.kind === 'takvim' && a.sort && Date.parse(a.sort + ':00+03:00') >= simdi - 36e5 && /yüksek/i.test(String(a.importance || '')); })
+      .sort(function (a, b) { return String(a.sort).localeCompare(String(b.sort)); })[0];
+    if (sira) dikkat.push('Sıradaki önemli veri: ' + sira.title + ', ' + sira.when + '.');
+    if (dikkat.length) {
+      var d = el('button', 'go-satir go-dikkat'); d.type = 'button';
+      d.addEventListener('click', function () { go(sira && !uy.length ? 'analiz/gundem' : 'ozet'); if (uy.length) { var al = $('alerts'); if (al) al.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      d.append(el('div', 'go-ust', null), el('div', 'go-metin', dikkat.join(' ')));
+      d.firstChild.append(el('span', 'go-ad', 'Dikkat'));
+      box.append(d);
+    }
+    box.append(el('p', 'pmeta go-not', 'Kısa vade 1–2 hafta, orta 2–3 ay, uzun yaklaşık 1 yıl. Geçmiş fiyatlardan kurallarla yazılır; kesin tahmin değildir. Satıra dokununca ayrıntı açılır.'));
+    box.hidden = box.querySelectorAll('.go-satir').length === 0;
+    // Olasılıklar ilk kez hesaplanacaksa ekranı bekletmeden, her adımda bir varlık olmak üzere arkada hesapla
+    if (eksik && !goBekle) goBekle = setTimeout(function adim() {
+      var k = ['GRAM', 'USDTRY', 'XU100', 'BTC'].filter(function (z) { return yukselmeOlasiligi(z, false) === undefined; })[0];
+      if (!k) { goBekle = null; return; }
+      yukselmeOlasiligi(k, true); renderGunOzet();
+      goBekle = setTimeout(adim, 40);
+    }, 120);
   }
 
   /* ---------- Özet: kuyumcu panosu ---------- */
@@ -710,7 +794,8 @@
       var line = el('div', 'sig-line');
       line.append(el('span', 'pval pval-sm', num(x.price, x.dp) + (x.unit ? ' ' + x.unit : '')), el('span', 'pchg ' + dir(x.chg), pct(x.chg)));
       var sy = YZ ? YZ.short(x) : '';
-      c.append(top, line, el('div', 'pmeta', 'Günlük skor ' + scoreTxt(x.ds) + '/' + x.dn + ' · kısa vade ' + (x.ss == null ? '—' : scoreTxt(x.ss) + '/' + x.sn) + (sy || !x.trend ? '' : ' · ' + x.trend)));
+      var V = vadeler(x.key);
+      c.append(top, line, el('div', 'pmeta', V ? vadeCumle(V) : 'Günlük skor ' + scoreTxt(x.ds) + '/' + x.dn + ', gün içi ' + (x.ss == null ? '—' : scoreTxt(x.ss) + '/' + x.sn)));
       if (sy) c.append(el('div', 'sig-yorum', sy));
       var spl = spotLine(x);
       if (spl) c.append(el('div', 'pmeta', spl));
@@ -775,6 +860,79 @@
     if (cozHash(location.hash).v !== 'ozet') { go('ozet'); return true; }
     return false;
   };
+  /* ---------- üç vade: kısa (1–2 hafta), orta (2–3 ay), uzun (yaklaşık 1 yıl) ----------
+     Kısa: 4 saatlik ve 1 saatlik göstergelerin skoru (±2 ve ötesi), yoksa son 10 gün ve 20 günlük ortalama.
+     Orta: fiyat ve 20 günlük ortalama, 50 günlük ortalamaya göre. Uzun: fiyat ve 50 günlük ortalama, 200 günlüğe göre.
+     Tek etiket ("Güçlü düşüş") uzun ortalamalara baktığı için kısa vadeli toparlanmayı göstermiyordu. */
+  function vadeler(key) {
+    var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, d = ser && ser.d, t = GA && GA.techFor ? GA.techFor(key) : null;
+    if (!d || d.length < 60) return null;
+    var c = d.map(function (b) { return b.c; }).filter(function (v) { return isNum(v) && v > 0; }), n = c.length, p = c[n - 1];
+    if (n < 60) return null;
+    var sma = function (k) { if (n < k) return null; var s = 0; for (var i = n - k; i < n; i++) s += c[i]; return s / k; };
+    var s20 = sma(20), s50 = sma(50), s200 = sma(200), ch10 = 100 * (p / c[n - 11] - 1);
+    // gürültü eşiği: son 60 günün oynaklığıyla 10 günde olağan hareketin dörtte biri (küçük kıpırtılar "yatay" sayılır)
+    var lr = []; for (var i = Math.max(1, n - 60); i < n; i++) lr.push(Math.log(c[i] / c[i - 1]));
+    var ort = lr.reduce(function (a, b) { return a + b; }, 0) / lr.length;
+    var sd = Math.sqrt(lr.reduce(function (a, b) { return a + (b - ort) * (b - ort); }, 0) / (lr.length - 1)), esik = 100 * sd * Math.sqrt(10) / 4;
+    var kisa = ch10 > esik && p > s20 ? 1 : (ch10 < -esik && p < s20 ? -1 : 0);
+    var orta = s50 == null ? null : (p > s50 && s20 > s50 ? 1 : (p < s50 && s20 < s50 ? -1 : 0));
+    var uzun = s200 == null ? null : (p > s200 && s50 > s200 ? 1 : (p < s200 && s50 < s200 ? -1 : 0));
+    return { p: p, s20: s20, s50: s50, s200: s200, ch10: ch10, kisa: kisa, orta: orta, uzun: uzun, dp: (t && t.dp) || 2 };
+  }
+  function vadeKelime(v, kisaMi) { return v === 1 ? 'yükseliş' : (v === -1 ? 'düşüş' : (v === 0 ? (kisaMi ? 'yatay' : 'kararsız') : null)); }
+  // "Kısa vadede yükseliş; orta ve uzun vadede düşüş."
+  function vadeCumle(V) {
+    var parca = [], yer = {};
+    [['kısa', V.kisa, true], ['orta', V.orta], ['uzun', V.uzun]].forEach(function (x) {
+      var k = vadeKelime(x[1], x[2]); if (!k) return;
+      if (yer[k] == null) { yer[k] = parca.length; parca.push({ k: k, v: [] }); }
+      parca[yer[k]].v.push(x[0]);
+    });
+    if (!parca.length) return '';
+    var s = parca.map(function (g) {
+      var v = g.v.length === 3 ? 'kısa, orta ve uzun' : g.v.join(' ve ');
+      return v + ' vadede ' + g.k;
+    }).join('; ');
+    return s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1) + '.';
+  }
+  // Kısa vade daha uzun bir vadeye ters düştüğünde ne olduğunu tek cümleyle söyler (şeridi tekrarlamaz)
+  function vadeYorum(V) {
+    var ters = function (y) { return V.uzun === y ? 'Uzun' : (V.orta === y ? 'Orta' : null); };
+    if (V.kisa === 1 && ters(-1)) return ters(-1) + ' vadeli düşüş sürerken kısa vadede toparlanma var; bu, düşüşün bittiği anlamına gelmez.';
+    if (V.kisa === -1 && ters(1)) return ters(1) + ' vadeli yükseliş sürerken kısa vadede geri çekilme var; bu, yükselişin bittiği anlamına gelmez.';
+    return '';
+  }
+  // Etiketin hangi fiyatta değişeceği: kesinlik değil, kuralın eşiği. kisaMi: özet için kısa cümle
+  function vadeEsik(V, f, kisaMi) {
+    var c = [];
+    if (V.orta === -1) c.push(kisaMi ? 'Orta vadeli düşüşün bitmesi için ' + f(V.s50) + ' üstüne çıkılmalı.' : 'Orta vadeli düşüşün bitmesi için fiyatın 50 günlük ortalamanın (' + f(V.s50) + ') üstüne çıkması gerekir.');
+    else if (V.orta === 1) c.push(kisaMi ? f(V.s50) + ' altına inilirse orta vadeli yükseliş zayıflar.' : 'Fiyat 50 günlük ortalamanın (' + f(V.s50) + ') altına inerse orta vadeli yükseliş zayıflar.');
+    if (V.s200 != null && V.uzun === -1) c.push(kisaMi ? 'Uzun vadeli düşüşün bitmesi için ' + f(V.s200) + ' üstüne çıkılmalı.' : 'Uzun vadeli düşüşün bitmesi için ' + (V.orta === -1 ? 'ayrıca ' : '') + '200 günlük ortalamanın (' + f(V.s200) + ') aşılması gerekir.');
+    else if (V.s200 != null && V.uzun === 1) c.push(kisaMi ? f(V.s200) + ' altına inilirse uzun vadeli yükseliş bozulur.' : 'Fiyat 200 günlük ortalamanın (' + f(V.s200) + ') altına inerse uzun vadeli yükseliş bozulur.');
+    return c;
+  }
+  // Varlık sayfası: üç vade şeridi ve kısa açıklama
+  function renderVade(key, x) {
+    var box = clear($('ch-vade')), V = vadeler(key), t = GA && GA.techFor ? GA.techFor(key) : null;
+    if (!V) { box.hidden = true; return; }
+    var dp = (t && t.dp) || (x && x.dp) || 2, un = (x && x.unit) ? '\u00a0' + x.unit : '', g = el('div', 'vv-grid');
+    var gun = key === 'BTC' || /-USD$/.test(String(key)) ? 'son 10 gün ' : 'son 10 işlem günü ';
+    [['Kısa vade', '1–2 hafta', V.kisa, gun + pct(V.ch10, 1), true], ['Orta vade', '2–3 ay', V.orta, '50 günlük ort. ' + num(V.s50, dp)],
+     ['Uzun vade', 'yaklaşık 1 yıl', V.uzun, V.s200 != null ? '200 günlük ort. ' + num(V.s200, dp) : '']].forEach(function (r) {
+      var k = vadeKelime(r[2], r[4]); if (!k) return;
+      var c = el('div', 'vv'), d = el('div', 'vv-yon ' + dir(r[2]));
+      d.append(el('span', 'vv-ok', r[2] === 1 ? '▲' : (r[2] === -1 ? '▼' : '▬')), document.createTextNode(k.charAt(0).toLocaleUpperCase('tr-TR') + k.slice(1)));
+      d.firstChild.setAttribute('aria-hidden', 'true');
+      c.append(el('div', 'vv-ad', r[0]), el('div', 'vv-sure', r[1]), d, el('div', 'vv-alt', r[3]));
+      g.append(c);
+    });
+    var not = [vadeYorum(V)].concat(vadeEsik(V, function (v) { return num(v, dp) + un; })).filter(Boolean).join(' ');
+    box.append(g);
+    if (not) box.append(el('p', 'vv-not', not));
+    box.hidden = false;
+  }
+
   // Varlık sayfasının fiyat başlığı: ad, son fiyat, değişim, kaynak ve saat
   function vkBilgi(key) {
     if (window.GMIVARLIK && GMIVARLIK.dinamik(key)) return GMIVARLIK.bilgi(key);
@@ -804,10 +962,10 @@
     if (!t && !x) { box.hidden = true; return; }
     var dp = (t && t.dp) || (x && x.dp) || 2, o = t || {}, h = [];
     var ekle = function (ad, v) { if (v != null && v !== '') h.push([ad, v]); };
-    ekle('Günlük skor', (x && x.ds != null) ? scoreTxt(x.ds) + ' / ' + x.dn : null);
-    ekle('Kısa vade skoru', (x && x.ss != null) ? scoreTxt(x.ss) + ' / ' + x.sn : null);
+    renderVade(key, x);
+    var px = o.price != null ? o.price : (x && x.price);
+    ekle('Günlük ortalama hareket', o.atr != null && px ? '±' + num(o.atr, dp) + ' (' + pct(100 * o.atr / px, 1).replace(/^[+−-]/, '') + ')' : null);
     ekle('RSI (14)', (x && x.rsi != null) ? num(x.rsi, 0) + (x.rsiState ? ', ' + x.rsiState : '') : null);
-    ekle('Trend', x && x.trend ? x.trend : null);
     ekle('Destek 1', x && x.s1 && x.s1.v != null ? num(x.s1.v, dp) : null);
     ekle('Direnç 1', x && x.r1 && x.r1.v != null ? num(x.r1.v, dp) : null);
     ekle('52 hafta en düşük', o.l52 != null ? num(o.l52, dp) : null);
@@ -906,7 +1064,11 @@
     if (bt && bt.koni && bt.koni.h20 && bt.koni.h20.k80 != null) return bt.koni;
     if (!window.GMITAHMIN || !bars || bars.length < 300) return null;
     var id = key + ':' + bars.length + ':' + bars[bars.length - 1].t;
-    if (!KONI_AYAR[id]) { try { KONI_AYAR = {}; KONI_AYAR[id] = GMITAHMIN.test(bars); } catch (e) { return null; } }
+    if (!KONI_AYAR[id]) {
+      // her varlık için en son ayar saklanır (özet ve varlık sayfası aynı ayarı yeniden hesaplamadan kullanır)
+      Object.keys(KONI_AYAR).forEach(function (k) { if (k.indexOf(key + ':') === 0) delete KONI_AYAR[k]; });
+      try { KONI_AYAR[id] = GMITAHMIN.test(bars); } catch (e) { return null; }
+    }
     return KONI_AYAR[id];
   }
   // Grafiksel yorum: çizgiler, formasyonlar, bölgeler, Fibonacci, uyumsuzluk, mumlar + formasyonların bu varlıktaki geçmişi
@@ -1196,8 +1358,8 @@
     if (!x) return;
     var h = el('div', 'sig-top'); h.append(el('strong', null, 'Eğilim etiketi'), sigBadge(x.code, x.label)); box.append(h);
     box.append(el('p', 'sub', 'Etiket, göstergelerin bugünkü durumunu özetler. Fiyatın bundan sonra o yöne gideceği anlamına gelmez; al-sat emri değildir.'));
-    box.append(el('p', 'sub', 'Günlük skor ' + scoreTxt(x.ds) + '/' + x.dn + ' (yedi göstergenin oyu), kısa vade ' + (x.ss == null ? 'hesaplanamadı' : scoreTxt(x.ss) + '/' + x.sn + ' (4 saat ve 1 saat)') +
-      (x.trend ? ' · ' + x.trend : '') + '. Göstergelerin oyu:'));
+    box.append(el('p', 'sub', 'Günlük skor ' + scoreTxt(x.ds) + '/' + x.dn + ' (yedi göstergenin oyu), gün içi skor ' + (x.ss == null ? 'hesaplanamadı' : scoreTxt(x.ss) + '/' + x.sn + ' (4 saatlik ve 1 saatlik grafik)') +
+      (x.trend ? '; ' + x.trend.charAt(0).toLocaleLowerCase('tr-TR') + x.trend.slice(1) : '') + '. Göstergelerin oyu:'));
     var ul = el('ul', 'votes');
     (x.votes || []).forEach(function (v) { ul.append(el('li', v.ok ? 'up' : 'down', (v.ok ? '▲ ' : '▼ ') + v.txt)); });
     box.append(ul);

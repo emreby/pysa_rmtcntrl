@@ -30,9 +30,9 @@
 
   var SIG_MEAN = {
     GAL: 'Eğilim etiketi "güçlü yükseliş": günlük göstergelerin büyük çoğunluğu yukarı, 4 saatlik ve 1 saatlik grafikler de aynı yönde.',
-    AL: 'Eğilim etiketi "yükseliş": günlük göstergelerin çoğu yukarı; kısa vadeli grafikler buna belirgin biçimde karşı değil.',
+    AL: 'Eğilim etiketi "yükseliş": günlük göstergelerin çoğu yukarı; gün içi grafikler buna belirgin biçimde karşı değil.',
     NOTR: 'Eğilim etiketi "yön belirsiz": göstergeler bölünmüş.',
-    SAT: 'Eğilim etiketi "düşüş": günlük göstergelerin çoğu aşağı; kısa vadeli grafikler buna belirgin biçimde karşı değil.',
+    SAT: 'Eğilim etiketi "düşüş": günlük göstergelerin çoğu aşağı; gün içi grafikler buna belirgin biçimde karşı değil.',
     GSAT: 'Eğilim etiketi "güçlü düşüş": günlük göstergelerin büyük çoğunluğu aşağı, 4 saatlik ve 1 saatlik grafikler de aynı yönde.',
     VERI: 'Göstergeleri hesaplamak için yeterli veri yok.'
   };
@@ -233,10 +233,10 @@
     if (v1) sv.push(v1.txt);
     var dDir = !isNum(x.ds) ? null : (x.ds >= 3 ? 'yukarı' : (x.ds <= -3 ? 'aşağı' : 'karışık'));
     if (v4 && v1 && dDir && v4.dir === v1.dir && v4.dir !== 'karışık' && dDir !== 'karışık') {
-      sv.push(v4.dir === dDir ? 'Kısa vade günlük görünümle aynı yönde.' : (v4.dir === 'yukarı' ? 'Kısa vade günlük görünümün tersine yukarı: büyük resimdeki düşüş içinde bir tepki olabilir.'
-        : 'Kısa vade günlük görünümün tersine aşağı: büyük resimdeki yükseliş içinde bir geri çekilme olabilir.'));
+      sv.push(v4.dir === dDir ? 'Gün içi grafikler günlük görünümle aynı yönde.' : (v4.dir === 'yukarı' ? 'Gün içi grafikler günlük görünümün tersine yukarı: büyük resimdeki düşüş içinde bir tepki olabilir.'
+        : 'Gün içi grafikler günlük görünümün tersine aşağı: büyük resimdeki yükseliş içinde bir geri çekilme olabilir.'));
     }
-    if (sv.length) out.sections.push({ h: 'Kısa vade (4 saat ve 1 saat)', items: sv });
+    if (sv.length) out.sections.push({ h: 'Gün içi (4 saat ve 1 saat)', items: sv });
 
     // seviyeler
     var lv = [];
