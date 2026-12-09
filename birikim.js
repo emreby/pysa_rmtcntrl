@@ -2,6 +2,13 @@
    Birikim: kullanıcının girdiği varlıklar, yalnız bu telefonda (localStorage 'gmi-birikim').
      Bugünkü değer piyasanın alış fiyatıyla (altında Truncgil, dövizde serbest piyasa) hesaplanır; kuyumcu fiyat defterinde
      aynı ürün için kayıt varsa kuyumcunun alışıyla tahmini değer de gösterilir.
+     Kâr/zarar ayrımı: zarar = alıştan beri piyasa hareketi − alırken ödenen fark.
+       alırken ödenen fark = ödenen birim fiyat − alış anındaki piyasa alışı
+                           = (ödenen − piyasa satışı: kuyumcu/banka farkı) + (piyasa satışı − piyasa alışı: alış-satış farkı)
+       piyasa hareketi     = bugünkü piyasa alışı − alış anındaki piyasa alışı
+     Alış anındaki piyasa fiyatı: kayıt alış günü girildiyse o anki Truncgil fiyatı kayda yazılır ('piyasa'); eski tarihli kayıtta
+     bugünkü fiyat, o günden bu yana gram altının (dövizde kurun) günlük kapanış hareketiyle geri ölçeklenir (yaklaşık, saklanmaz).
+     Başa baş: piyasa alışının ödenen fiyata çıkması; fiyat defterinde kayıt varsa kuyumcuya satarak başa baş da.
    Düzenli alım: Yahoo aylık verisiyle her ayın ilk işlem günü açılışından alım; alış-satış farkı bir kez düşülür.
      Enflasyon karşılaştırması TCMB'nin yayımladığı TÜFE aylık değişim tablosundan (TÜİK verisi). */
 (function () {
@@ -32,6 +39,122 @@
     return { v: f.alis != null ? f.alis : f.v, src: f.src, time: f.time };
   }
 
+  /* ---------------- kâr/zarar ayrımı ve başa baş ---------------- */
+  function p2(x) { return ('0' + x).slice(-2); }
+  function bugunStr() { var d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  function zaman() { var d = new Date(); return bugunStr() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function dpOf(tur) { return tur === 'USD' || tur === 'EUR' ? 4 : 2; }
+  var DOVIZ = { USD: 1, EUR: 1 };
+  var YEREL = { GRAM: 1, CEYREK: 1, YARIM: 1, TAM: 1, ATA: 1, GUMUS_TL: 1 };   // alarmda alış fiyatı seçilebilenler
+  var DEFTERDE = { GRAM: 1, CEYREK: 1, YARIM: 1, TAM: 1, ATA: 1 };             // kuyumcu fiyat defterindeki ürünler
+  var BASINA = { adet: 'adet', gram: 'gram', '$': 'dolar', '€': 'euro' };
+
+  // Şu anki piyasa alış ve satışı; iki fiyat yoksa (ör. Truncgil alınamadı, teorik gram) ayrım yapılmaz
+  function piyasaSimdi(tur) {
+    var f = A().fiyat(tur, 'alis');
+    if (!f || !(f.alis > 0) || !(f.satis > 0)) return null;
+    return { alis: f.alis, satis: f.satis, time: f.time || '' };
+  }
+  function anlik(tur, kay) { var p = piyasaSimdi(tur); return p ? { alis: p.alis, satis: p.satis, time: p.time, t: zaman(), kay: kay } : null; }
+
+  // Eski tarihli kayıtta alış günündeki piyasa (yaklaşık): bugünkü fiyat × (o günün kapanışı ÷ son kapanış)
+  var SERI = { GRAM: 'GRAM', CEYREK: 'GRAM', YARIM: 'GRAM', TAM: 'GRAM', ATA: 'GRAM', USD: 'USDTRY', EUR: 'EURTRY' };
+  function gunKey(t) { return new Date(t * 1000).toISOString().slice(0, 10); }
+  function seriTahmini(x, now) {
+    var G = window.GMIA, sk = SERI[x.tur], s = null;
+    if (!sk || !G || !G.seriesFor) return null;
+    try { s = G.seriesFor(sk); } catch (e) { s = null; }
+    var d = s && s.d;
+    if (!d || d.length < 2 || gunKey(d[0].t) > x.tarih) return null;
+    var son = d[d.length - 1];
+    if (Date.now() / 1000 - son.t > 4 * 86400) return null;   // seri güncel değil: oran güvenilmez
+    var b = null;
+    for (var i = d.length - 1; i >= 0; i--) { if (gunKey(d[i].t) <= x.tarih) { b = d[i]; break; } }
+    if (!b || !(b.c > 0) || !(son.c > 0)) return null;
+    var r = b.c / son.c;
+    return { alis: now.alis * r, satis: now.satis * r, kay: 'seri', gun: gunKey(b.t) };
+  }
+  function alisAni(x, now) {
+    if (x.piyasa && x.piyasa.alis > 0 && x.piyasa.satis > 0) return x.piyasa;
+    if (!x.tarih || x.tarih >= bugunStr() || !now) return null;
+    return seriTahmini(x, now);
+  }
+  // Bugün tarihli ama piyasa fiyatı yazılmamış kayıtlar (bu sürümden önce girilenler): o anki fiyatı bir kez yaz
+  function tamamla(l) {
+    var bugun = bugunStr(), degisti = false;
+    l.forEach(function (x) {
+      if (!x.maliyet || x.piyasa || x.tarih !== bugun) return;
+      var p = anlik(x.tur, 'sonra');
+      if (p) { x.piyasa = p; degisti = true; }
+    });
+    if (degisti) kaydet(l);
+  }
+
+  // Kâra etkisiyle (gider −, kazanç +), TL: fark = kuy + mk; toplam kâr/zarar = har + fark
+  function ayrim(x, ref, now) {
+    var q = x.miktar, m = x.maliyet;
+    return { fark: -(m - ref.alis) * q, kuy: -(m - ref.satis) * q, mk: -(ref.satis - ref.alis) * q, har: (now.alis - ref.alis) * q };
+  }
+  function yuvarla(v) { return Math.round(v * 100) / 100; }
+  function para(v) { v = yuvarla(v); return (v ? A().sign(v) : '') + tl(Math.abs(v)); }
+  function satir(etiket, v, alt) {
+    var r = el('div', 'bk-satir' + (alt ? ' bk-alt' : ''));
+    r.append(el('span', null, etiket), el('b', dirCls(yuvarla(v)), para(v)));
+    return r;
+  }
+  function ayrimBaslik(z, mal) {
+    var e = Math.max(0.5, mal * 0.0005), top = z.har + z.fark;   // %0,05'ten küçük hareket "değişmedi" sayılır
+    if (z.fark >= -e) return null;
+    if (top >= 0) return 'Piyasanın yükselişi, alırken ödenen farkı karşıladı.';
+    if (Math.abs(z.har) < e) return 'Piyasa fiyatı alıştan beri değişmedi: görünen zararın tamamı alırken ödenen farktan.';
+    if (z.har > 0) return 'Piyasa alıştan beri yükseldi; alırken ödenen fark henüz kapanmadı.';
+    return 'Zararın ' + tl(-z.har) + '\'si piyasanın düşüşünden, ' + tl(-z.fark) + '\'si alırken ödenen farktan.';
+  }
+  function refNot(x, ref) {
+    var dp = dpOf(x.tur), fy = 'alış ' + num(ref.alis, dp) + ' · satış ' + num(ref.satis, dp) + ' TL';
+    if (ref.kay === 'seri') return 'Alış günündeki piyasa (yaklaşık): ' + fy + '. Bugünkü fiyat, ' + tarihTxt(ref.gun) + ' kapanışından bu yana ' + (DOVIZ[x.tur] ? 'kurun' : 'gram altının') + ' hareketiyle geri hesaplandı.';
+    var ne = 'Truncgil' + (ref.time ? ' ' + ref.time : '');
+    if (ref.kay === 'sonra') return 'Alış günündeki piyasa: ' + fy + ' (' + ne + '; kayıttan sonra alındı, yaklaşık).';
+    return 'Alış anındaki piyasa: ' + fy + ' (' + ne + ', kayıt anı).';
+  }
+  function ayrimKutu(x, ref, now, z) {
+    var dp = dpOf(x.tur), box = el('div', 'bk-ayrim'), bas = ayrimBaslik(z, x.maliyet * x.miktar);
+    var kp = 100 * (x.maliyet / ref.satis - 1), bf = x.maliyet - ref.satis, bs = BASINA[miktarBirimi(x.tur)] || 'birim';
+    if (bas) box.append(el('p', 'bk-ayrim-bas', bas));
+    box.append(satir('Alırken ödenen fark', z.fark));
+    box.append(satir(kp >= 0 ? (DOVIZ[x.tur] ? 'Banka/büro farkı' : 'Kuyumcu farkı') + ': ' + bs + ' başına ' + num(bf, dp) + ' TL (piyasa satışının %⁠' + num(kp, 2) + ' üstü)'
+      : 'Piyasa satışından ucuza aldın: ' + bs + ' başına ' + num(-bf, dp) + ' TL', z.kuy, true));
+    box.append(satir('Piyasada alış-satış farkı', z.mk, true));
+    box.append(satir('Alıştan beri piyasa hareketi', z.har));
+    box.append(el('div', 'pmeta', refNot(x, ref)));
+    return box;
+  }
+  function basabasKutu(x, now, D) {
+    var dp = dpOf(x.tur), m = x.maliyet, g = 100 * (m / now.alis - 1), box = el('div', 'bk-basabas'), V = A().VARLIK[x.tur] || { ad: x.tur };
+    box.append(el('div', null, g > 0.005 ? 'Başa baş: piyasa alışı ' + num(m, dp) + ' TL olunca (bugünden ' + pct(g) + ').'
+      : 'Piyasa alışı ödediğin fiyatın üstünde (başa baş ' + num(m, dp) + ' TL).'));
+    if (D && D.oran > 0) {
+      var k = m / D.oran, gk = 100 * (k / now.alis - 1);
+      box.append(el('div', 'pmeta', 'Kuyumcuna satarak başa baş: piyasa alışı yaklaşık ' + num(k, dp) + ' TL ' + (gk > 0.005 ? 'olunca (bugünden ' + pct(gk) + ')' : '(şu an üstünde)') +
+        '; fiyat defterindeki ' + D.ad + ' kaydına göre.'));
+    }
+    if (g > 0.005 && YEREL[x.tur] && window.GMIALARM && window.GMIALARM.hazirla) {
+      var row = el('div', 'btn-row'), b = el('button', 'btn btn-sm btn-ghost', 'Bu fiyata alarm kur');
+      b.type = 'button';
+      b.addEventListener('click', function () { window.GMIALARM.hazirla({ asset: x.tur, field: 'alis', dir: 'ust', price: m, note: 'Başa baş: ' + V.ad }); });
+      row.append(b); box.append(row);
+    }
+    return box;
+  }
+  function defterIpucu(x) {
+    var box = el('div', 'bk-ipucu'), row = el('div', 'btn-row'), b = el('button', 'btn btn-sm btn-ghost', 'Fiyat defterine yaz');
+    box.append(el('div', null, 'Kuyumcuna geri satsan eline ne geçer? Kuyumcunun alış fiyatını fiyat defterine yazarsan burada gösteririm.'));
+    b.type = 'button';
+    b.addEventListener('click', function () { window.GMIDEFTER.hazirla(x.tur, x.tarih === bugunStr() ? x.maliyet : null); });
+    row.append(b); box.append(row);
+    return box;
+  }
+
   function renderListe() {
     var ol = $('bk-list'), ozet = $('bk-ozet'), l = liste();
     A().clear(ol); A().clear(ozet);
@@ -39,10 +162,12 @@
       ozet.append(el('div', 'card bk-bos', 'Henüz kayıt yok. Aşağıdaki "Varlık ekle" ile elindeki altını ya da dövizi gir.'));
       return;
     }
-    var top = 0, topMal = 0, topMalDeger = 0, malYok = 0, degerYok = 0, kaynak = {};
+    tamamla(l);
+    var top = 0, topMal = 0, topMalDeger = 0, malYok = 0, degerYok = 0, kaynak = {}, topFark = 0, topHar = 0, ayrimN = 0, malN = 0;
     l.forEach(function (x) {
       var V = A().VARLIK[x.tur] || { ad: x.tur }, bd = birimDeger(x.tur), li = el('li', 'item bk-item');
       var deger = bd ? bd.v * x.miktar : null, mal = x.maliyet ? x.maliyet * x.miktar : null;
+      var D = window.GMIDEFTER && window.GMIDEFTER.oran ? window.GMIDEFTER.oran(x.tur) : null;
       var head = el('div', 'bk-top');
       head.append(el('strong', null, V.ad), el('span', 'pmeta', num(x.miktar, x.miktar % 1 ? 2 : 0) + ' ' + miktarBirimi(x.tur) + (x.not ? ' · ' + x.not : '')));
       li.append(head);
@@ -56,15 +181,24 @@
         li.append(el('div', 'pmeta', 'Bugünkü fiyat alınamadı; değer hesaplanamadı.'));
       }
       if (mal != null) {
-        var line = el('div', 'item-detail', 'Alış: ' + num(x.maliyet, 2) + ' TL × ' + num(x.miktar, x.miktar % 1 ? 2 : 0) + ' = ' + tl(mal) + (x.tarih ? ' (' + tarihTxt(x.tarih) + ')' : ''));
+        var line = el('div', 'item-detail', 'Ödediğin: ' + num(x.maliyet, dpOf(x.tur)) + ' TL × ' + num(x.miktar, x.miktar % 1 ? 2 : 0) + ' = ' + tl(mal) + (x.tarih ? ' (' + tarihTxt(x.tarih) + ')' : ''));
         li.append(line);
         if (deger != null) {
-          topMal += mal; topMalDeger += deger;
+          topMal += mal; topMalDeger += deger; malN++;
           var kz = deger - mal, kzEl = el('div', 'bk-kz ' + dirCls(kz), (kz >= 0 ? 'Kâr ' : 'Zarar ') + A().sign(kz) + tl(Math.abs(kz)) + ' (' + pct(100 * (deger / mal - 1)) + ')');
           li.append(kzEl);
+          var now = piyasaSimdi(x.tur), ref = alisAni(x, now);
+          if (now && ref) {
+            var z = ayrim(x, ref, now);
+            topFark += z.fark; topHar += z.har; ayrimN++;
+            li.append(ayrimKutu(x, ref, now, z));
+          } else if (!x.tarih) {
+            li.append(el('div', 'pmeta', 'Alış tarihi girilmediği için kâr/zararın ne kadarının alırken ödenen farktan, ne kadarının piyasa hareketinden geldiği ayrılamadı.'));
+          }
+          if (now) li.append(basabasKutu(x, now, D));
+          if (!D && DEFTERDE[x.tur] && window.GMIDEFTER && window.GMIDEFTER.hazirla) li.append(defterIpucu(x));
         }
       } else malYok++;
-      var D = window.GMIDEFTER && window.GMIDEFTER.oran ? window.GMIDEFTER.oran(x.tur) : null;
       if (D && deger != null) {
         li.append(el('div', 'pmeta', 'Kuyumcuna satarsan yaklaşık ' + tl(deger * D.oran) + ' (fiyat defteri: ' + D.ad + ', ' + tarihTxt(D.t) + '; piyasa alışının ' + pct(100 * (D.oran - 1)) + ' farkla).'));
       }
@@ -85,10 +219,16 @@
     if (usd && usd.v) card.append(el('div', 'pmeta', '≈ ' + num(top / (usd.satis || usd.v), 0) + ' $ (dolar satış fiyatıyla)'));
     if (topMal > 0) {
       var kz = topMalDeger - topMal;
-      card.append(el('div', 'bk-kz ' + dirCls(kz), 'Alış fiyatı girilen kayıtlarda: maliyet ' + tl(topMal) + ' → ' + ((kz >= 0) ? 'kâr ' : 'zarar ') + A().sign(kz) + tl(Math.abs(kz)) + ' (' + pct(100 * (topMalDeger / topMal - 1)) + ')'));
+      card.append(el('div', 'bk-kz ' + dirCls(kz), 'Ödediğin fiyat girilen kayıtlarda: maliyet ' + tl(topMal) + ' → ' + ((kz >= 0) ? 'kâr ' : 'zarar ') + A().sign(kz) + tl(Math.abs(kz)) + ' (' + pct(100 * (topMalDeger / topMal - 1)) + ')'));
+      if (ayrimN) {
+        var ay = el('div', 'bk-ayrim bk-ayrim-top');
+        ay.append(el('p', 'bk-ayrim-bas', ayrimN < malN ? 'Ayrım (' + ayrimN + ' / ' + malN + ' kayıt)' : 'Bu kâr/zararın kaynağı'));
+        ay.append(satir('Alırken ödenen farklar', topFark), satir('Alıştan beri piyasa hareketi', topHar));
+        card.append(ay);
+      }
     }
     var notlar = [];
-    if (malYok) notlar.push(malYok + ' kayıtta alış fiyatı yok; kâr/zarara katılmadı');
+    if (malYok) notlar.push(malYok + ' kayıtta ödediğin fiyat yok; kâr/zarara katılmadı');
     if (degerYok) notlar.push(degerYok + ' kaydın bugünkü fiyatı alınamadı');
     if (Object.keys(kaynak).length) notlar.push('fiyatlar: ' + Object.keys(kaynak).join('; '));
     if (notlar.length) card.append(el('div', 'pmeta', notlar.join(' · ') + '.'));
@@ -100,18 +240,26 @@
     TURLER.forEach(function (k) { var o = el('option', null, A().VARLIK[k].ad); o.value = k; sel.append(o); });
     var lbl = function () { $('bk-miktar-lbl').textContent = 'Miktar (' + miktarBirimi(sel.value) + ')'; };
     sel.addEventListener('change', lbl); lbl();
+    $('bk-tarih').value = bugunStr();   // çoğu kayıt bugünkü alımdır; eski birikim için tarih değiştirilir
     $('bk-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      var P = A().parseTr, mik = P($('bk-miktar').value), mal = P($('bk-maliyet').value), msg = $('bk-msg');
+      var P = A().parseTr, mik = P($('bk-miktar').value), mal = P($('bk-maliyet').value), msg = $('bk-msg'), tarih = $('bk-tarih').value || '';
       if (!mik || mik <= 0) { msg.textContent = 'Miktarı yaz (ör. 10).'; return; }
-      if ($('bk-maliyet').value.trim() && (!mal || mal <= 0)) { msg.textContent = 'Birim alış fiyatını sayı olarak yaz ya da boş bırak.'; return; }
+      if ($('bk-maliyet').value.trim() && (!mal || mal <= 0)) { msg.textContent = 'Ödediğin birim fiyatı sayı olarak yaz ya da boş bırak.'; return; }
+      if (tarih > bugunStr()) { msg.textContent = 'Alış tarihi ileri bir gün olamaz.'; return; }
       var bd = birimDeger(sel.value);
-      if (mal && bd && (mal / bd.v > 3 || mal / bd.v < 0.05)) { msg.textContent = 'Birim alış fiyatı bugünkü fiyattan çok farklı (' + num(bd.v, 2) + ' TL). Toplam tutarı değil, bir birimin fiyatını yaz.'; return; }
-      var l = liste();
-      l.push({ id: 'b' + Date.now().toString(36), tur: sel.value, miktar: mik, maliyet: mal || null, tarih: $('bk-tarih').value || '', not: $('bk-not').value.trim() });
+      if (mal && bd && (mal / bd.v > 3 || mal / bd.v < 0.05)) { msg.textContent = 'Ödediğin birim fiyat bugünkü fiyattan çok farklı (' + num(bd.v, 2) + ' TL). Toplam tutarı değil, bir birimin fiyatını yaz.'; return; }
+      var l = liste(), x = { id: 'b' + Date.now().toString(36), tur: sel.value, miktar: mik, maliyet: mal || null, tarih: tarih, not: $('bk-not').value.trim() };
+      // Bugünkü alımda o anki piyasa fiyatı saklanır: kâr/zarar, alırken ödenen fark ve piyasa hareketi diye ayrılır
+      var pz = mal && tarih === bugunStr() ? anlik(sel.value, 'kayit') : null;
+      if (pz) x.piyasa = pz;
+      l.push(x);
       kaydet(l);
-      ['bk-miktar', 'bk-maliyet', 'bk-tarih', 'bk-not'].forEach(function (id) { $(id).value = ''; });
-      msg.textContent = 'Eklendi.';
+      ['bk-miktar', 'bk-maliyet', 'bk-not'].forEach(function (id) { $(id).value = ''; });
+      $('bk-tarih').value = bugunStr();
+      var dp = dpOf(sel.value), kp = pz ? 100 * (mal / pz.satis - 1) : null;
+      msg.textContent = pz ? 'Eklendi. Şu an piyasa satışı ' + num(pz.satis, dp) + ' TL, sen ' + num(mal, dp) + ' TL ödedin (' + pct(kp) + '). ' +
+        (mal > pz.alis ? 'Ödediğin fiyat piyasa alışının üstünde olduğu için kayıt zararla başlar; fiyatın düştüğü anlamına gelmez. Ayrımı kaydın altında.' : '') : 'Eklendi.';
       render();
     });
   }

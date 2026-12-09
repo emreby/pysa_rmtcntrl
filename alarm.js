@@ -154,6 +154,22 @@
     sel.value = k; ipucu();
     var f = $('al-fiyat'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); }
   }
+  // Birikim sekmesinden (başa baş): formu doldurur, alarmı kullanıcı "Alarm kur"a dokunarak kurar
+  function hazirla(o) {
+    if (!$('al-form') || !A() || !o) return;
+    A().go('portfoy/alarm');
+    var sel = $('al-varlik'), k = String(o.asset || '');
+    if (!sel.querySelector('option[value="' + k.replace(/"/g, '') + '"]')) secenekler();
+    sel.value = k;
+    if (o.field) $('al-alan').value = o.field;
+    if (o.dir) $('al-yon').value = o.dir;
+    ipucu();
+    $('al-fiyat').value = num(o.price, 2);
+    $('al-not').value = String(o.note || '').slice(0, 40);
+    $('al-msg').textContent = 'Başa baş alarmı hazır: seviyeyi kontrol edip "Alarm kur"a dokun.';
+    var b = $('al-form').querySelector('button[type="submit"]');
+    if (b && b.scrollIntoView) b.scrollIntoView({ block: 'center' });
+  }
   // Özet ekranı için: bekleyen ve çalan alarm sayısı
   function ozet() {
     var l = liste(), h = hits(), bek = 0, cal = 0;
@@ -174,5 +190,5 @@
     document.addEventListener('gmi:varlik', function () { secenekler(); ipucu(); render(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.GMIALARM = { render: render, kontrol: kontrol, liste: liste, ozet: ozet, sec: sec };
+  window.GMIALARM = { render: render, kontrol: kontrol, liste: liste, ozet: ozet, sec: sec, hazirla: hazirla };
 })();

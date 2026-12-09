@@ -100,6 +100,18 @@
     if (window.GMIBIRIKIM) window.GMIBIRIKIM.render();
   }
 
+  // Birikim sekmesinden: ürünü seçip formu açar; bugünkü alımda kuyumcunun satışı (ödenen fiyat) yazılı gelir
+  function hazirla(tur, satis) {
+    if (!$('df-form') || !A()) return;
+    A().go('altin/kuyumcu');
+    if (AD[tur]) $('df-tur').value = tur;
+    if (satis) $('df-satis').value = num(satis, 2);
+    $('df-msg').textContent = 'Kuyumcunun bu ürünü senden kaçtan aldığını (alış) ve adını yaz.' + (satis ? ' Satış kutusuna bugün ödediğin fiyat yazıldı.' : '');
+    var hedef = $('df-ad').value.trim() ? $('df-alis') : $('df-ad');
+    if (hedef.scrollIntoView) hedef.scrollIntoView({ block: 'center' });
+    hedef.focus();
+  }
+
   function init() {
     if (!$('df-form') || !A()) return;
     var sel = $('df-tur');
@@ -108,5 +120,5 @@
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.GMIDEFTER = { oran: oran, render: render, liste: liste };
+  window.GMIDEFTER = { oran: oran, render: render, liste: liste, hazirla: hazirla };
 })();

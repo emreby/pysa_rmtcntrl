@@ -190,7 +190,7 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
             <label><span id="bk-miktar-lbl">Miktar (gram)</span><input id="bk-miktar" inputmode="decimal" placeholder="ör. 10"></label>
           </div>
           <div class="frm-row">
-            <label>Birim alış fiyatı (TL)<input id="bk-maliyet" inputmode="decimal" placeholder="isteğe bağlı"></label>
+            <label>Ödediğin birim fiyat (TL)<input id="bk-maliyet" inputmode="decimal" placeholder="isteğe bağlı"></label>
             <label>Alış tarihi<input id="bk-tarih" type="date"></label>
           </div>
           <label>Not<input id="bk-not" maxlength="60" placeholder="ör. düğün bileziği, banka hesabı"></label>
@@ -198,7 +198,7 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
           <p class="pmeta" id="bk-msg" role="status" aria-live="polite"></p>
         </form>
       </details>
-      <p class="pmeta">Bugünkü değer, piyasanın alış fiyatıyla (satarken alacağın fiyat) hesaplanır: altında Truncgil, dövizde serbest piyasa. Kuyumcu fiyat defterinde aynı ürün için kayıt varsa, kuyumcunun daha düşük alış fiyatıyla tahmini değer de gösterilir.</p>
+      <p class="pmeta">Bugünkü değer, piyasanın alış fiyatıyla (satarken alacağın fiyat) hesaplanır: altında Truncgil, dövizde serbest piyasa. Kuyumcu genellikle piyasa satışının üstünde satar; bu yüzden kuyumcudan yeni aldığın altın ilk gün zararda görünür. Kâr/zarar iki parçaya ayrılır: alırken ödenen fark (kuyumcunun farkı ve piyasanın alış-satış farkı) ve alıştan beri piyasa hareketi. Başa baş, piyasa alışının ödediğin fiyata çıkmasıdır. Kuyumcu fiyat defterinde aynı ürün için kayıt varsa, kuyumcuya satıştaki tahmini değer ve başa baş da gösterilir.</p>
     </div>
     <div class="alt" data-alt="alarm" hidden>
       <h2 class="h2">Fiyat alarmlarım</h2>
