@@ -181,6 +181,22 @@
       out.sections.push({ h: 'Alış-satış farkı', items: mi });
     }
 
+    // çeyrek, yarım, tam, Ata: kendi geçmiş fiyatı yok; içerik, işçilik payı ve alış-satış farkı
+    var SIKKE_G = { CEYREK: 1.754, YARIM: 3.508, TAM: 7.016, ATA: 7.216 };
+    if (SIKKE_G[x.key]) {
+      var si = [], cr = (ctx.gold || []).filter(function (r) { return r.metric === x.key; })[0];
+      if (ctx.turev && isNum(ctx.turev.oran)) si.push('Bu altının uygulamada kendi geçmiş fiyatı yok. Grafik ve göstergeler gram altının (teorik) geçmişinden çizilir: bugünkü satış fiyatı son gram fiyatının ' +
+        n(ctx.turev.oran, 3) + ' katı; geçmişte de bu oranın aynı kaldığı varsayılır.');
+      if (cr && isNum(cr.theo) && isNum(cr.diff_ask_pct)) si.push('Brüt ' + n(SIKKE_G[x.key], 3) + ' gram, 22 ayar (içindeki has altın yaklaşık ' + n(SIKKE_G[x.key] * 0.9166, 2) +
+        ' gram). Satış fiyatı, içindeki altının değerinden (' + n(cr.theo, 0) + ' TL) ' + absPct(cr.diff_ask_pct) + (cr.diff_ask_pct >= 0 ? ' yüksek' : ' düşük') + '; fark işçilik ve satıcı payıdır.');
+      if (cr && isNum(cr.spread_pct)) {
+        var atrS = isNum(x.atr) && x.atr > 0 ? 100 * x.atr / p : null;
+        si.push('Alış-satış farkı %' + n(cr.spread_pct, 2) + ': alıp hemen satınca bu kadar kaybedilir (Truncgil serbest piyasa fiyatı; kuyumcuda fark daha geniş olabilir).' +
+          (isNum(atrS) ? ' Ortalama günlük hareket %' + n(atrS, 1) + (atrS < cr.spread_pct ? '; yani tek günlük ortalama bir hareket bu farkı karşılamaz.' : '.') : ''));
+      }
+      if (si.length) out.sections.push({ h: x.name + ': fiyat nasıl oluşuyor?', items: si });
+    }
+
     // eğilim
     var s20 = d.sma20, s50 = isNum(d.sma50) ? d.sma50 : x.sma50, s200 = isNum(d.sma200) ? d.sma200 : x.sma200, tr = [];
     function rel(level, N, scope) {

@@ -52,6 +52,15 @@
   var STEP = { GOLD_FUT: 50, SILVER_FUT: 1, PLAT_FUT: 50, PALL_FUT: 50, USDTRY: 0.25, EURTRY: 0.5, EURUSD: 0.005, GBPTRY: 0.5, USDJPY: 1, DXY: 0.5,
     BRENT: 5, WTI: 5, NATGAS: 0.25, COPPER: 0.25, XU100: 250, SPX: 100, ES_FUT: 100, NDX: 500, DJI: 500, DAX: 250, US10Y: 0.25, VIX: 5, BTC: 2500, GRAM: 100 };
   var VOL_OK = { GOLD_FUT: 1, SILVER_FUT: 1, BRENT: 1, WTI: 1, NATGAS: 1, COPPER: 1, XU100: 1, SPX: 1, ES_FUT: 1, NDX: 1, DJI: 1, DAX: 1, BTC: 1 };
+  /* Sikkeler (çeyrek, yarım, tam, Ata): uygulamada kendi geçmiş fiyatları yok. Grafik ve analiz gram altının (teorik) serisinden,
+     sikkenin bugünkü Truncgil satış fiyatının son gram kapanışına oranıyla ölçeklenerek yapılır (aynı oranda hareket varsayımı).
+     [anahtar, Truncgil alanı, ad, sıra, psikolojik seviye adımı] */
+  var SIKKELER = [['CEYREK', 'ceyrek', 'Çeyrek altın', 13.1, 250], ['YARIM', 'yarim', 'Yarım altın', 13.2, 500], ['TAM', 'tam', 'Tam altın', 13.3, 1000],
+    ['ATA', 'ata', 'Cumhuriyet (Ata) altını', 13.4, 1000]];
+  SIKKELER.forEach(function (x) {
+    A[x[0]] = { key: x[0], sym: '', intra: 1, name: x[2], group: 'Altın ve metaller', order: x[3], unit: 'TL', dp: 0, lat: 'anlık', sess: null, turev: 'GRAM', tg: x[1] };
+    STEP[x[0]] = x[4];
+  });
   var SIGNAL_KEYS = ['GRAM', 'GOLD_FUT', 'SILVER_FUT', 'PLAT_FUT', 'PALL_FUT', 'USDTRY', 'EURTRY', 'GBPTRY', 'EURUSD', 'USDJPY', 'DXY', 'BRENT', 'WTI', 'NATGAS',
     'COPPER', 'XU100', 'ES_FUT', 'NDX', 'DJI', 'DAX', 'US10Y', 'VIX', 'BTC'];
 
@@ -539,6 +548,7 @@
       prog(A[a[0]].name);
     });
     var ex = await extras, TG = ex[0], NEWS = ex[1], CAL = ex[2], SP = ex[3], AK = ex[4];
+    if (TG) MEM.local = TG;
     if (AK && AK.altinHata && AK.dovizHata) errs.push('Altınkaynak fiyatları alınamadı (' + AK.altinHata + ')');
     if (!TG) errs.push('Truncgil (yerel altın) alınamadı');
     if (!SP) errs.push('Spot ons (gold-api.com) alınamadı');
@@ -603,6 +613,11 @@
         prev_close: null, chg_pct: TG.gram[2], chg_abs: null, chg_bp: null, kind: 'anlık', time: TG.time, source: 'Truncgil', session: 'telefon', ts_trt: now });
       gramChg = TG.gram[2]; gramPx = TG.gram[1];
     }
+    SIKKELER.forEach(function (x) {
+      var p = TG && TG[x[1]];
+      if (p) prices.push({ key: x[0], name: x[2], group: 'Altın ve metaller', order: x[3], unit: 'TL', dp: 0, value: null, bid: p[0], ask: p[1],
+        prev_close: null, chg_pct: p[2], chg_abs: null, chg_bp: null, kind: 'anlık', time: TG.time, source: 'Truncgil', session: 'telefon', ts_trt: now });
+    });
     if (SP && SP.ons) prices.push({ key: 'ONS_SPOT', name: 'Ons altın (spot)', group: 'Altın ve metaller', order: 1.5, unit: '$', dp: 2, value: SP.ons.price, bid: null, ask: null,
       prev_close: null, chg_pct: null, chg_abs: null, chg_bp: null, kind: 'anlık', time: SP.ons.time, source: 'gold-api.com', session: 'telefon', ts_trt: now });
     if (SP && SP.gumus) prices.push({ key: 'GUMUS_SPOT', name: 'Gümüş (spot)', group: 'Altın ve metaller', order: 2.5, unit: '$', dp: 3, value: SP.gumus.price, bid: null, ask: null,
@@ -826,18 +841,58 @@
     return { by: by, pending: log.filter(function (e) { return !e.r; }).length, total: log.length };
   }
   // Grafik verisi: bellekte yoksa önbellekten
+  var GRAM_ON = null;
   function seriesFor(key) {
+    if (A[key] && A[key].turev) return sikkeSeri(key);
     var s = MEM.series[key];
     if (s) return { d: s.d && s.d.bars, h: s.h && s.h.bars };
     if (key === 'GRAM') {
       var gd = cachedSeries('GC=F', 'd'), ud = cachedSeries('TRY=X', 'd'), gh = cachedSeries('GC=F', 'h'), uh = cachedSeries('TRY=X', 'h');
-      return { d: gramSeries(gd, ud, 'd'), h: gramSeries(gh, uh, 'h') };
+      var gid = [gd, ud, gh, uh].map(function (x) { return x && x.bars && x.bars.length ? x.bars.length + '@' + x.bars[x.bars.length - 1].t : '-'; }).join('|');
+      if (!GRAM_ON || GRAM_ON.id !== gid) GRAM_ON = { id: gid, s: { d: gramSeries(gd, ud, 'd'), h: gramSeries(gh, uh, 'h') } };
+      return GRAM_ON.s;
     }
     var a = A[key]; if (!a) return null;
     var d = cachedSeries(a.sym, 'd'), h = a.intra ? cachedSeries(a.sym, 'h') : null;
     return { d: d && d.bars, h: h && h.bars };
   }
-  function techFor(key) { return MEM.tech[key] || null; }
+  function techFor(key) {
+    if (A[key] && A[key].turev) return sikkeTech(key);
+    return MEM.tech[key] || null;
+  }
+  // Truncgil fiyatları: çalışma sonunda bellekte; açılışta önbellekteki veriden arayüz verir
+  function yerel(TG) { if (TG) MEM.local = TG; }
+  // Sikke ölçeği: bugünkü Truncgil satış fiyatı ÷ gram altının (teorik) son kapanışı
+  var SIKKE_ON = {}, SIKKE_T = {};
+  function turev(key) {
+    var a = A[key], TG = MEM.local, p = a && a.turev && TG ? TG[a.tg] : null;
+    if (!p) return null;
+    var g = seriesFor(a.turev), d = g && g.d;
+    if (!d || !d.length) return null;
+    return { kaynak: a.turev, kaynakAd: A[a.turev].name, oran: p[1] / d[d.length - 1].c, satis: p[1], alis: p[0], g: g };
+  }
+  function sikkeSeri(key) {
+    var o = turev(key);
+    if (!o) return null;
+    var g = o.g, d = g.d, id = o.oran + ':' + d.length + ':' + d[d.length - 1].t + ':' + (g.h && g.h.length ? g.h.length + ':' + g.h[g.h.length - 1].t : '-');
+    var c = SIKKE_ON[key];
+    if (c && c.id === id) return c.s;
+    var r = o.oran, olc = function (bars) { return bars ? bars.map(function (b) { return { t: b.t, o: b.o * r, h: b.h * r, l: b.l * r, c: b.c * r, v: 0 }; }) : null; };
+    var s = { d: olc(d), h: olc(g.h), oran: r };
+    SIKKE_ON[key] = { id: id, s: s };
+    return s;
+  }
+  // Sikkenin teknik görünümü: ölçeklenmiş seride aynı hesap (yalnız istenince; sonuç seriyle birlikte saklanır)
+  function sikkeTech(key) {
+    var s = sikkeSeri(key);
+    if (!s || !s.d || s.d.length < 60 || !ENG) return null;
+    var id = SIKKE_ON[key].id, c = SIKKE_T[key];
+    if (c && c.id === id) return c.t;
+    var t = null;
+    try { t = analyzeAsset(key, key, { meta: { gmtoffset: 0 }, bars: s.d }, s.h && s.h.length > 60 ? { meta: { gmtoffset: 0 }, bars: s.h } : null, nowSec()); } catch (e) { t = null; }
+    SIKKE_T[key] = { id: id, t: t };
+    return t;
+  }
 
   /* ---------------- dinamik varlıklar: BIST hisseleri, kripto paralar ----------------
      Kullanıcının izleme listesinden eklenir. Fiyat günlük seriden (2 yıl, günde bir tam; gün içinde son 5 gün eklenir),
@@ -887,5 +942,6 @@
   }
 
   window.GMIA = { get: get, chart: chart, native: !!NATIVE, run: run, cached: cached, seriesFor: seriesFor, techFor: techFor, signalStats: signalStats, assets: A, SIG_LABEL: SIG_LABEL, SIG_SHORT: SIG_SHORT,
-    backtest: backtest, backtestData: backtestData, btCode: btCode, btNet: btNet, addAsset: addAsset, analyzeKey: analyzeKey, quote: quote, search: search, pool: pool };
+    backtest: backtest, backtestData: backtestData, btCode: btCode, btNet: btNet, addAsset: addAsset, analyzeKey: analyzeKey, quote: quote, search: search, pool: pool,
+    yerel: yerel, turev: function (k) { var o = turev(k); return o ? { kaynak: o.kaynak, kaynakAd: o.kaynakAd, oran: o.oran, satis: o.satis, alis: o.alis } : null; } };
 })();

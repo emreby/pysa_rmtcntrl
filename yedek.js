@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var KEYS = ['gmi-birikim', 'gmi-defter', 'gmi-makas', 'gmi-alarm', 'gmi-alarm-hit', 'gmi-sinyal-log', 'gmi-uyarilar', 'gmi-gecmis-test', 'gmi-tahmin-log', 'gmi-katman',
-    'gmi-izlenen', 'gmi-hisseler', 'gmi-kripto-ek', 'gmi-tema'];
+    'gmi-izlenen', 'gmi-hisseler', 'gmi-kripto-ek', 'gmi-tema', 'gmi-ozet-altin'];
   var bekleyen = null;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }

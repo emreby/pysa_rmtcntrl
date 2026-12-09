@@ -80,6 +80,9 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
       <div class="card spot-card" id="spot-card" hidden></div>
       <p class="sub">Teorik gram = ons × USD/TRY ÷ 31,1035. Yüzdeler teorik fiyata göre farktır (alış / satış).</p>
       <div class="qlist gram-list" id="gram-cards"></div>
+      <h2 class="h2">Çeyrek, yarım, tam ve Ata</h2>
+      <p class="sub">Dokununca gram altın gibi kendi sayfası açılır: grafik, kısa-orta-uzun vade, gelecek görünümü ve alarm. Sikkelerin uygulamada kendi geçmiş fiyatı yok; grafikler gram altının hareketinden çizilir.</p>
+      <div class="qlist gram-list" id="sikke-cards"></div>
       <h2 class="h2">Sikkeler ve primler</h2>
       <p class="sub">Teorik değer = has altın içeriği (brüt ağırlık × 0,9166) × teorik gram.</p>
       <div class="tw"><table class="tbl" id="coins">
@@ -87,9 +90,6 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
         <tbody></tbody>
       </table></div>
       <p class="sub">Kaynak: Truncgil (finans.truncgil.com), serbest piyasa fiyatı.</p>
-      <h2 class="h2" id="sikke-tahmin-bas">Çeyrek ve tam altın: olasılıklar</h2>
-      <p class="sub">Bir sikke seç; 5 ya da 20 işlem günü sonrası için en olası fiyat, aralıklar ve yazdığın bir fiyatın olasılığı. Tablodaki bir sikkeye dokununca da buraya gelinir.</p>
-      <div id="sikke-tahmin"></div>
       <h2 class="h2">Kaynaklara göre fiyatlar</h2>
       <p class="sub">Her fiyatın yanında alındığı sitenin adı yazar. Döviz büroları ve kuyumcuların fiyatları birbirinden ve serbest piyasadan farklıdır; yan yana bakınca alış-satış farkları görülür. Fiyatlar bilgi amaçlıdır.</p>
       <div id="kaynaklar"></div>
@@ -327,6 +327,7 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
     <button class="icon-btn" id="ch-alarm" type="button" aria-label="Fiyat alarmı kur" title="Fiyat alarmı kur" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zil"/></svg></button>
     <button class="icon-btn" id="ch-fav" type="button" aria-label="İzlediklerine ekle" title="İzlediklerine ekle" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-yildiz"/></svg></button>
   </div>
+  <div class="segbar urun-seg" id="ch-urun" role="group" aria-label="Altın türü" hidden></div>
   <div class="vk-fiyat" id="ch-fiyat"></div>
   <div class="seg" id="ch-tf" role="group" aria-label="Zaman dilimi">
     <button type="button" data-tf="G" aria-pressed="true">Günlük</button><button type="button" data-tf="4S" aria-pressed="false">4 saat</button><button type="button" data-tf="1S" aria-pressed="false">1 saat</button>
@@ -344,6 +345,7 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
     <button type="button" data-k="mum" aria-pressed="true">Mum</button>
     <button type="button" data-k="fib" aria-pressed="false">Fibonacci</button>
   </div>
+  <p class="vk-turev" id="ch-turev" hidden></p>
   <section class="vk-vade" id="ch-vade" aria-label="Yön: kısa, orta ve uzun vade" hidden></section>
   <div class="vk-stats" id="ch-stats" hidden></div>
   <div id="ch-form" class="yorum"></div>

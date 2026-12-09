@@ -110,8 +110,9 @@
         } catch (e) { /* yok say */ }
       }, 1200);
     }
+    if (GA && GA.yerel) GA.yerel(state.data.local);
     renderHeader(); renderPano(); renderGunOzet(); renderIzlenen(); renderMarketYorum(); renderAlerts(); renderOzetKartlar(); renderOzetGundem(); renderPrices(); renderGold();
-    if (!$('v-altin').hidden && sonAlt.altin === 'fiyatlar') renderSikkeTahmin(); renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
+    renderKaynaklar(); renderSpot(); renderMakas(); renderIller(); renderSignals(); renderTech(); renderAgenda(); renderPerf(); renderBt(); renderTahminKarne(); renderBanner();
     try { document.dispatchEvent(new CustomEvent('gmi:data')); } catch (e) { /* yok say */ }
   }
 
@@ -358,6 +359,7 @@
     var ikili = r.bid != null || r.ask != null, ch = r.key === 'US10Y' ? r.chg_bp : r.chg_pct, gk = grafikAnahtar(r.key);
     var meta = [kisaKaynak(r.source), r.time, r.kind === 'hesap' ? '' : r.kind].filter(Boolean).join(', ');
     if (ikili) meta += '; alış ' + num(r.bid, r.dp);
+    if (GA && GA.assets && GA.assets[gk] && GA.assets[gk].turev) meta += '; mini grafik gram altından';
     return { key: r.key, ad: r.name, meta: meta, fiyatTxt: num(ikili ? r.ask : r.value, r.dp), birim: ikili ? 'satış' : r.unit,
       chgTxt: ch == null ? '' : (r.key === 'US10Y' ? bp(ch) : pct(ch)), yon: dir(ch), closes: kapanislar(gk),
       onClick: GA && GA.assets && (GA.assets[gk] || gk === 'GRAM') ? function () { openChart(gk); } : null };
@@ -382,8 +384,10 @@
   /* ---------- Özet: bugünün özeti ----------
      Altın, döviz, borsa ve kripto için birer satır: bugünkü ve iki haftalık değişim, üç vade, (altında) 5 işlem günü
      sonra yükselme olasılığı ve etiketin eşiği; son 24 saatin uyarısı ve sıradaki önemli veri. Kurallarla yazılır. */
-  var YO_ON = {};
+  var YO_ON = {}, ALTIN_OZ = 'gmi-ozet-altin', ALTIN_URUN = [['GRAM', 'Gram', 'gram', 'Gram altın'], ['CEYREK', 'Çeyrek', 'ceyrek', 'Çeyrek altın'], ['TAM', 'Tam', 'tam', 'Tam altın']];
   function yukselmeOlasiligi(key, hesapla) {
+    var ta = GA && GA.assets && GA.assets[key];
+    if (ta && ta.turev) key = ta.turev;
     if (!window.GMITAHMIN || !GMITAHMIN.dagilim) return null;
     var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, bars = ser && ser.d;
     if (!bars || bars.length < 160) return null;
@@ -404,8 +408,8 @@
     box.append(bas);
     var TG = state.data.local, eksik = false;
     var bugun = function (key, tgKey) { var v = TG && tgKey && TG[tgKey] ? TG[tgKey][2] : null; if (v == null) { var t = GA && GA.techFor ? GA.techFor(key) : null; v = t ? t.chg : null; } return v; };
-    // her satır: ad ve bugünkü değişim; kısa, orta, uzun vade; ileriye dönük tek iki cümle
-    var satir = function (key, ad, chg, V, metin) {
+    // her satır: ad ve bugünkü değişim; kısa, orta, uzun vade; ileriye dönük tek iki cümle. ustEk: satırın üstünde seçim (altın türü)
+    var satir = function (key, ad, chg, V, metin, ustEk) {
       var b = el('button', 'go-satir'); b.type = 'button';
       b.addEventListener('click', function () { openChart(key); });
       var ust = el('div', 'go-ust'), sag = el('span', 'go-gun');
@@ -418,9 +422,10 @@
         s.setAttribute('aria-label', x[0] + ' vade: ' + k); vd.append(s);
       });
       b.append(ust, vd, el('div', 'go-metin', metin));
-      box.append(b);
+      if (!ustEk) { box.append(b); return; }
+      var kap = el('div', 'go-kap'); kap.append(ustEk, b); box.append(kap);
     };
-    var gunAd = function (key) { return key === 'BTC' ? '5 gün' : '5 işlem günü'; };
+    var gunAd = function (key) { return key === 'BTC' ? '5\u00a0gün' : '5\u00a0işlem günü'; };
     var ileri = function (key, V, esikF) {
       var m = (key === 'BTC' ? '10 günde ' : '2 haftada ') + pct(V.ch10, 1) + '.', o = yukselmeOlasiligi(key, false);
       if (o === undefined) eksik = true;
@@ -428,9 +433,26 @@
       var es = esikF ? vadeEsik(V, esikF, true)[0] : null;
       return es ? m + ' ' + es : m;
     };
-    [['GRAM', 'Gram altın', 'gram', function (v) { return num(v, 0) + '\u00a0TL'; }], ['USDTRY', 'Dolar', 'usd', null], ['XU100', 'BIST 100', null, null], ['BTC', 'Bitcoin', null, null]].forEach(function (g) {
+    // Altın: gram, çeyrek ya da tam (seçim telefonda saklanır); yön ve olasılık aynı, fiyatlar ve eşik seçilen altının TL'siyle
+    var tlF = function (v) { return num(v, 0) + '\u00a0TL'; }, urunler = ALTIN_URUN.filter(function (u) { return u[0] === 'GRAM' || priceRow(u[0]); });
+    var U = urunler.filter(function (u) { return u[0] === lsGetJ(ALTIN_OZ, 'GRAM'); })[0] || ALTIN_URUN[0], Vg = vadeler(U[0]);
+    if (!Vg && U[0] !== 'GRAM') { U = ALTIN_URUN[0]; Vg = vadeler('GRAM'); }
+    if (Vg) {
+      var sw = null;
+      if (urunler.length > 1) {
+        sw = el('div', 'segbar go-urun'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Özette gösterilecek altın');
+        urunler.forEach(function (u) {
+          var b = el('button', null, u[1]); b.type = 'button'; b.setAttribute('aria-pressed', u[0] === U[0] ? 'true' : 'false');
+          b.addEventListener('click', function () { lsSetJ(ALTIN_OZ, u[0]); renderGunOzet(); });
+          sw.append(b);
+        });
+      }
+      var pr = U[0] === 'GRAM' ? null : priceRow(U[0]);
+      satir(U[0], U[3], bugun(U[0], U[2]), Vg, (pr ? 'Satış ' + tlF(pr.ask) + ', alış ' + tlF(pr.bid) + '. ' : '') + ileri(U[0], Vg, tlF), sw);
+    }
+    [['USDTRY', 'Dolar', 'usd'], ['XU100', 'BIST 100', null], ['BTC', 'Bitcoin', null]].forEach(function (g) {
       var V = vadeler(g[0]); if (!V) return;
-      satir(g[0], g[1], bugun(g[0], g[2]), V, ileri(g[0], V, g[3]));
+      satir(g[0], g[1], bugun(g[0], g[2]), V, ileri(g[0], V, null));
     });
     // Dikkat: son 24 saatin uyarıları, çalan alarmlar, sıradaki önemli veri
     var dikkat = [], uy = [], simdi = Date.now();
@@ -452,7 +474,8 @@
       d.firstChild.append(el('span', 'go-ad', 'Dikkat'));
       box.append(d);
     }
-    box.append(el('p', 'pmeta go-not', 'Kısa vade 1–2 hafta, orta 2–3 ay, uzun yaklaşık 1 yıl. Geçmiş fiyatlardan kurallarla yazılır; kesin tahmin değildir. Satıra dokununca ayrıntı açılır.'));
+    box.append(el('p', 'pmeta go-not', 'Kısa vade 1–2 hafta, orta 2–3 ay, uzun yaklaşık 1 yıl. ' + (Vg && U[0] !== 'GRAM' ? U[3] + ' için hesap gram altının hareketinden yapılır. ' : '') +
+      'Geçmiş fiyatlardan kurallarla yazılır; kesin tahmin değildir. Satıra dokununca ayrıntı açılır.'));
     box.hidden = box.querySelectorAll('.go-satir').length === 0;
     // Olasılıklar ilk kez hesaplanacaksa ekranı bekletmeden, her adımda bir varlık olmak üzere arkada hesapla
     if (eksik && !goBekle) goBekle = setTimeout(function adim() {
@@ -464,7 +487,7 @@
   }
 
   /* ---------- Özet: kuyumcu panosu ---------- */
-  var PANO = [['gram', 'Gram altın', 'GRAM', 2, 'GRAM_ALTIN_TEORIK'], ['ceyrek', 'Çeyrek altın', 'GRAM', 2, null], ['usd', 'Dolar', 'USDTRY', 4, 'USDTRY'], ['eur', 'Euro', 'EURTRY', 4, 'EURTRY']];
+  var PANO = [['gram', 'Gram altın', 'GRAM', 2, 'GRAM_ALTIN_TEORIK'], ['ceyrek', 'Çeyrek altın', 'CEYREK', 2, null], ['usd', 'Dolar', 'USDTRY', 4, 'USDTRY'], ['eur', 'Euro', 'EURTRY', 4, 'EURTRY']];
   var panoOnce = {};
   function renderPano() {
     var box = clear($('pano')), TG = state.data && state.data.local;
@@ -488,7 +511,7 @@
       yeni[x[0]] = satis;
       tr.append(ad, el('td', 'pano-v', alis != null ? num(alis, x[3]) : '—'), el('td', 'pano-v', num(satis, x[3])),
         el('td', 'pano-chg ' + dir(chg), chg == null ? '' : pct(chg)));
-      tr.addEventListener('click', function () { if (x[0] === 'ceyrek') sikkeAc('CEYREK'); else openChart(x[2]); });
+      tr.addEventListener('click', function () { openChart(x[2]); });
       tb.append(tr);
     });
     panoOnce = yeni;
@@ -583,11 +606,14 @@
       }
       cards.append(qrow({ ad: GRAM_AD[r.metric] || r.label, meta: meta, fiyatTxt: num(ikili ? r.ask : r.value, 2), birim: ikili ? 'satış' : 'TL', onClick: function () { openChart('GRAM'); } }));
     });
+    var sk = clear($('sikke-cards'));
+    SIKKE_LISTE.forEach(function (k) { var r = priceRow(k); if (r) sk.append(qrow(satirVerisi(r))); });
+    if (!sk.children.length) sk.append(el('p', 'sub', state.data ? 'Sikke fiyatları (Truncgil) alınamadı.' : 'Fiyatlar yükleniyor…'));
     var tb = clear($('coins').tBodies[0]);
     gold.filter(function (r) { return (r.order || 0) >= 10; }).sort(function (a, b) { return a.order - b.order; }).forEach(function (r) {
       var tr = el('tr', SIKKE_AD[r.metric] ? 'tap' : null);
       tr.append(td(r.label), td(num(r.bid, 0)), td(num(r.ask, 0)), td(num(r.theo, 0)), td(pct(r.diff_bid_pct)), td(pct(r.diff_ask_pct)), td(r.time || ''));
-      if (SIKKE_AD[r.metric]) tr.addEventListener('click', function () { sikkeAc(r.metric); });
+      if (SIKKE_AD[r.metric]) tr.addEventListener('click', function () { openChart(r.metric); });
       tb.append(tr);
     });
     renderLadder();
@@ -771,7 +797,12 @@
     var map = GA && (short ? GA.SIG_SHORT : GA.SIG_LABEL);
     return el('span', 'sig ' + (SIG_CLS[code] || 'sg-veri'), (map && map[code]) || label || code || '—');
   }
-  function btFor(key) { var d = GA && GA.backtestData ? GA.backtestData() : null; return d && d.assets ? d.assets[key] || null : null; }
+  // Geçmiş testi; sikkelerde gram altınınki kullanılır (sonuçlar yüzde cinsinden, ölçekten bağımsız)
+  function btFor(key) {
+    var ta = GA && GA.assets && GA.assets[key];
+    if (ta && ta.turev) key = ta.turev;
+    var d = GA && GA.backtestData ? GA.backtestData() : null; return d && d.assets ? d.assets[key] || null : null;
+  }
   function spotLine(x) {
     var s = x && x.spot;
     if (!s || s.price == null) return '';
@@ -864,8 +895,15 @@
      Kısa: 4 saatlik ve 1 saatlik göstergelerin skoru (±2 ve ötesi), yoksa son 10 gün ve 20 günlük ortalama.
      Orta: fiyat ve 20 günlük ortalama, 50 günlük ortalamaya göre. Uzun: fiyat ve 50 günlük ortalama, 200 günlüğe göre.
      Tek etiket ("Güçlü düşüş") uzun ortalamalara baktığı için kısa vadeli toparlanmayı göstermiyordu. */
+  function dpSec(key, t, x) {
+    if (t && isNum(t.dp)) return t.dp;
+    if (x && isNum(x.dp)) return x.dp;
+    var a = GA && GA.assets && GA.assets[key];
+    return a && isNum(a.dp) ? a.dp : 2;
+  }
   function vadeler(key) {
-    var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, d = ser && ser.d, t = GA && GA.techFor ? GA.techFor(key) : null;
+    var va = GA && GA.assets && GA.assets[key], ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, d = ser && ser.d;
+    var t = va && va.turev ? null : (GA && GA.techFor ? GA.techFor(key) : null);
     if (!d || d.length < 60) return null;
     var c = d.map(function (b) { return b.c; }).filter(function (v) { return isNum(v) && v > 0; }), n = c.length, p = c[n - 1];
     if (n < 60) return null;
@@ -878,7 +916,7 @@
     var kisa = ch10 > esik && p > s20 ? 1 : (ch10 < -esik && p < s20 ? -1 : 0);
     var orta = s50 == null ? null : (p > s50 && s20 > s50 ? 1 : (p < s50 && s20 < s50 ? -1 : 0));
     var uzun = s200 == null ? null : (p > s200 && s50 > s200 ? 1 : (p < s200 && s50 < s200 ? -1 : 0));
-    return { p: p, s20: s20, s50: s50, s200: s200, ch10: ch10, kisa: kisa, orta: orta, uzun: uzun, dp: (t && t.dp) || 2 };
+    return { p: p, s20: s20, s50: s50, s200: s200, ch10: ch10, kisa: kisa, orta: orta, uzun: uzun, dp: dpSec(key, t, null) };
   }
   function vadeKelime(v, kisaMi) { return v === 1 ? 'yükseliş' : (v === -1 ? 'düşüş' : (v === 0 ? (kisaMi ? 'yatay' : 'kararsız') : null)); }
   // "Kısa vadede yükseliş; orta ve uzun vadede düşüş."
@@ -916,7 +954,7 @@
   function renderVade(key, x) {
     var box = clear($('ch-vade')), V = vadeler(key), t = GA && GA.techFor ? GA.techFor(key) : null;
     if (!V) { box.hidden = true; return; }
-    var dp = (t && t.dp) || (x && x.dp) || 2, un = (x && x.unit) ? '\u00a0' + x.unit : '', g = el('div', 'vv-grid');
+    var dp = dpSec(key, t, x), un = (x && x.unit) ? '\u00a0' + x.unit : '', g = el('div', 'vv-grid');
     var gun = key === 'BTC' || /-USD$/.test(String(key)) ? 'son 10 gün ' : 'son 10 işlem günü ';
     [['Kısa vade', '1–2 hafta', V.kisa, gun + pct(V.ch10, 1), true], ['Orta vade', '2–3 ay', V.orta, '50 günlük ort. ' + num(V.s50, dp)],
      ['Uzun vade', 'yaklaşık 1 yıl', V.uzun, V.s200 != null ? '200 günlük ort. ' + num(V.s200, dp) : '']].forEach(function (r) {
@@ -937,7 +975,7 @@
   function vkBilgi(key) {
     if (window.GMIVARLIK && GMIVARLIK.dinamik(key)) return GMIVARLIK.bilgi(key);
     var a = (GA && GA.assets && GA.assets[key]) || {}, r = priceRow(key === 'GRAM' ? 'GRAM_ALTIN_TEORIK' : key);
-    if (r) return { ad: r.name, fiyat: r.value != null ? r.value : r.ask, chg: r.chg_pct, chgBp: r.key === 'US10Y' ? r.chg_bp : null, saat: r.time, tur: r.kind,
+    if (r) return { ad: r.name, fiyat: r.value != null ? r.value : r.ask, alis: r.value == null ? r.bid : null, chg: r.chg_pct, chgBp: r.key === 'US10Y' ? r.chg_bp : null, saat: r.time, tur: r.kind,
       kaynak: kisaKaynak(r.source), birim: r.unit, dp: r.dp, grup: r.group || a.group };
     var t = GA && GA.techFor ? GA.techFor(key) : null;
     if (!t) return a.name ? { ad: a.name, grup: a.group } : null;
@@ -954,13 +992,14 @@
     var t = GA && GA.techFor ? GA.techFor(key) : null, kod = sig ? sig.code : (t && t.sig ? t.sig.code : null);
     if (kod) satir.append(sigBadge(kod, sig ? sig.label : t.sig.label));
     box.append(px, satir);
+    if (b.alis != null) box.append(el('div', 'vk-meta', 'Satış fiyatı; alış ' + num(b.alis, b.dp) + (b.birim ? ' ' + b.birim : '')));
     if (sig && sig.spot && sig.spot.price != null) box.append(el('div', 'vk-meta', 'Spot ons ' + num(sig.spot.price, b.dp) + ' $ (gold-api.com)'));
     box.append(el('div', 'vk-meta', [b.kaynak, b.saat, b.tur].filter(Boolean).join(', ')));
   }
   function renderVkStats(key, x) {
     var box = clear($('ch-stats')), t = GA && GA.techFor ? GA.techFor(key) : null;
     if (!t && !x) { box.hidden = true; return; }
-    var dp = (t && t.dp) || (x && x.dp) || 2, o = t || {}, h = [];
+    var dp = dpSec(key, t, x), o = t || {}, h = [];
     var ekle = function (ad, v) { if (v != null && v !== '') h.push([ad, v]); };
     renderVade(key, x);
     var px = o.price != null ? o.price : (x && x.price);
@@ -974,7 +1013,7 @@
     h.slice(0, 8).forEach(function (r) { var c = el('div', 'vk-stat'); c.append(el('span', null, r[0]), el('b', null, r[1])); box.append(c); });
     box.hidden = false;
   }
-  var ALARM_KEY = { GRAM: 'GRAM', GOLD_FUT: 'ONS', SILVER_FUT: 'GUMUS_ONS', USDTRY: 'USD', EURTRY: 'EUR', XU100: 'BIST', BTC: 'BTC', BRENT: 'BRENT' };
+  var ALARM_KEY = { CEYREK: 'CEYREK', YARIM: 'YARIM', TAM: 'TAM', ATA: 'ATA', GRAM: 'GRAM', GOLD_FUT: 'ONS', SILVER_FUT: 'GUMUS_ONS', USDTRY: 'USD', EURTRY: 'EUR', XU100: 'BIST', BTC: 'BTC', BRENT: 'BRENT' };
   function alarmAnahtar(key) { return ALARM_KEY[key] || (/^Y:/.test(String(key)) && VARLIK[key] ? key : null); }
   function alarmKur(key) {
     var k = alarmAnahtar(key); if (!k) return;
@@ -987,8 +1026,9 @@
     var sig = rows('signals').filter(function (x) { return x.key === key; })[0];
     var t = rows('tech').filter(function (x) { return x.key === key; })[0];
     var a = (GA && GA.assets && GA.assets[key]) || {};
-    var name = (sig && sig.name) || (t && t.name) || a.name || key, dp = sig ? sig.dp : (t ? t.dp : (a.dp || 2)), unit = sig ? sig.unit : (a.unit || '');
+    var name = (sig && sig.name) || (t && t.name) || a.name || key, dp = sig ? sig.dp : (t ? t.dp : (a.dp != null ? a.dp : 2)), unit = sig ? sig.unit : (a.unit || '');
     var vb = vkBilgi(key);
+    renderUrunSec(key); renderTurevNot(key, name);
     $('ch-name').textContent = vb && vb.baslik ? vb.baslik : name;
     $('ch-sub').textContent = vb && vb.grup ? vb.grup : (a.group || '');
     renderVkFiyat(key, vb, sig);
@@ -1007,8 +1047,8 @@
       });
     }
     spanBas();
-    var levels = [];
-    if (sig) levels = [lvl(sig.s1, 'S1', 's'), lvl(sig.s2, 'S2', 's'), lvl(sig.r1, 'R1', 'r'), lvl(sig.r2, 'R2', 'r')].filter(Boolean);
+    var levels = [], sl = sig || (t ? null : sigLike(key));
+    if (sl) levels = [lvl(sl.s1, 'S1', 's'), lvl(sl.s2, 'S2', 's'), lvl(sl.r1, 'R1', 'r'), lvl(sl.r2, 'R2', 'r')].filter(Boolean);
     else if (t) levels = [['s1', 'S1', 's'], ['s2', 'S2', 's'], ['r1', 'R1', 'r'], ['r2', 'R2', 'r']].map(function (x) { return t[x[0]] != null ? { v: t[x[0]], label: x[1], kind: x[2] } : null; }).filter(Boolean);
     var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null;
     var box = $('ch-box'), st = null, kal = chartState.tf === 'G' && ser && ser.d ? koniAyar(key, ser.d) : null;
@@ -1048,8 +1088,8 @@
   function sigLike(key) {
     var t = GA && GA.techFor ? GA.techFor(key) : null;
     if (!t) return null;
-    var a = (GA.assets && GA.assets[key]) || {};
-    return { key: key, name: t.name, dp: t.dp, unit: a.unit || '', price: t.price, chg: t.chg, ds: t.ds, dn: t.dn, ss: t.ss, sn: t.sn, rsi: t.rsi, adx: t.adx,
+    var a = (GA.assets && GA.assets[key]) || {}, pr = a.turev ? priceRow(key) : null;
+    return { key: key, name: t.name, dp: t.dp, unit: a.unit || '', price: pr && pr.ask != null ? pr.ask : t.price, chg: pr && pr.chg_pct != null ? pr.chg_pct : t.chg, ds: t.ds, dn: t.dn, ss: t.ss, sn: t.sn, rsi: t.rsi, adx: t.adx,
       trend: t.trend, votes: [], s1: t.msup[0] || null, s2: t.msup[1] || null, r1: t.mres[0] || null, r2: t.mres[1] || null, stale: t.stale, atr: t.atr, ind: t.ind };
   }
   function yorumCtx() {
@@ -1060,6 +1100,8 @@
   // Koninin bu varlıktaki ayarı: haftalık 10 yıllık testten, yoksa grafikteki 2 yıllık veriden (önbellekli)
   var KONI_AYAR = {};
   function koniAyar(key, bars) {
+    var ta = GA && GA.assets && GA.assets[key];
+    if (ta && ta.turev) { var ts = GA.seriesFor(ta.turev); return koniAyar(ta.turev, ts && ts.d); }
     var bt = btFor(key);
     if (bt && bt.koni && bt.koni.h20 && bt.koni.h20.k80 != null) return bt.koni;
     if (!window.GMITAHMIN || !bars || bars.length < 300) return null;
@@ -1134,16 +1176,22 @@
     var O = GMITAHMIN.ozet(st.seri, { dp: x.dp, unit: x.unit, seviyeler: sv, test: test });
     box.hidden = !O;
     if (!O) return;
-    var a = (GA && GA.assets && GA.assets[key]) || {};
+    var a = (GA && GA.assets && GA.assets[key]) || {}, sk = a.turev ? priceRow(key) : null, alis = !!(sk && sk.bid != null && sikkeSec.taraf === 'alis');
+    var yenile = function () { renderTahmin(st, x, test); };
     box.append(el('h3', 'yorum-h', 'Gelecek görünümü'));
     box.append(el('p', 'pmeta', 'Geçmiş fiyat hareketlerine ve bugünkü oynaklığa göre hesaplanan olasılıklar. Kesin tahmin değildir.'));
-    var ok = tahminBolum(box, O, { taban: O.px, dp: x.dp, unit: x.unit, herGun: key === 'BTC' || a.group === 'Kripto', sorKey: key, seviye: true,
-      yenile: function () { renderTahmin(st, x, test); } });
-    if (key === 'GRAM' && ok) {
-      var lnk = el('button', 'btn btn-ghost btn-sm', 'Çeyrek ve tam altın için olasılıklar'); lnk.type = 'button';
-      lnk.addEventListener('click', function () { sikkeAc(sikkeSec.k); });
-      box.append(lnk);
+    if (sk && sk.bid != null) {
+      var taraf = el('div', 'chips');
+      [['satis', 'Satış fiyatıyla'], ['alis', 'Alış fiyatıyla']].forEach(function (tr) {
+        var b = el('button', null, tr[1]); b.type = 'button'; b.setAttribute('aria-pressed', sikkeSec.taraf === tr[0] ? 'true' : 'false');
+        b.addEventListener('click', function () { sikkeSec.taraf = tr[0]; yenile(); });
+        taraf.append(b);
+      });
+      box.append(taraf, el('p', 'pmeta', alis ? 'Hesap alış fiyatıyla (' + num(sk.bid, 0) + ' TL): kuyumcunun senden alacağı fiyat.' : 'Hesap satış fiyatıyla (' + num(sk.ask, 0) + ' TL): kuyumcudan alırken ödenen fiyat.'));
     }
+    var ok = tahminBolum(box, O, { taban: alis ? sk.bid : O.px, dp: x.dp, unit: x.unit, herGun: key === 'BTC' || a.group === 'Kripto', sorKey: key + (sk ? ':' + sikkeSec.taraf : ''),
+      seviye: !alis, etiket: sk ? 'En olası ' + (alis ? 'alış' : 'satış') + ' fiyatı' : null, guvenOn: sk ? 'Gram altın için: ' : '',
+      nasilOn: sk ? 'Hesap gram altının hareketinden yapılır ve bu altının bugünkü fiyatına uygulanır. ' : '', yenile: yenile });
     if (!ok) box.hidden = true;
   }
   /* Ortak gelecek görünümü gövdesi. O: GMITAHMIN.ozet sonucu (kendi serisinin fiyatına göre).
@@ -1253,48 +1301,32 @@
     return true;
   }
 
-  /* ---------- çeyrek, yarım, tam ve Ata altını için olasılıklar (Altın → Fiyatlar) ----------
-     Sikkelerin uygulamada geçmiş fiyat serisi yok. Olasılıklar gram altının (teorik gram serisi) hareketinden,
-     seçilen sikkenin bugünkü Truncgil fiyatına uygulanır: sikke fiyatı gram altınla aynı oranda hareket eder varsayılır. */
-  var sikkeSec = { k: 'CEYREK', taraf: 'satis' };
-  var SIKKE_AD = { CEYREK: 'Çeyrek', YARIM: 'Yarım', TAM: 'Tam', ATA: 'Ata' };
-  function sikkeAc(k) {
-    if (k) sikkeSec.k = k;
-    if (acikMi('chart-sheet')) closeChart();
-    go('altin/fiyatlar');
-    setTimeout(function () { renderSikkeTahmin(); var h = $('sikke-tahmin-bas'); if (h && h.scrollIntoView) h.scrollIntoView({ block: 'start' }); }, 80);
+  /* ---------- çeyrek, yarım, tam ve Ata altını ----------
+     Her birinin gram altın gibi kendi sayfası var (grafik, üç vade, gelecek görünümü, alarm). Kendi geçmiş fiyatları olmadığı için
+     seri gram altından ölçeklenir (analysis.js, SIKKELER). Gelecek görünümünde satış ya da alış fiyatı seçilir. */
+  var sikkeSec = { taraf: 'satis' };
+  var SIKKE_AD = { CEYREK: 'Çeyrek', YARIM: 'Yarım', TAM: 'Tam', ATA: 'Ata' }, SIKKE_LISTE = ['CEYREK', 'YARIM', 'TAM', 'ATA'];
+  function sikkeAc(k) { openChart(k || 'CEYREK'); }
+  // Altın ürünleri arasında geçiş: gram, çeyrek, yarım, tam, Ata (varlık sayfasının üstünde)
+  var URUN_AD = [['GRAM', 'Gram'], ['CEYREK', 'Çeyrek'], ['YARIM', 'Yarım'], ['TAM', 'Tam'], ['ATA', 'Ata']];
+  function renderUrunSec(key) {
+    var box = clear($('ch-urun')), liste = URUN_AD.filter(function (u) { return u[0] === 'GRAM' || priceRow(u[0]); });
+    if (!URUN_AD.some(function (u) { return u[0] === key; }) || liste.length < 2) { box.hidden = true; return; }
+    liste.forEach(function (u) {
+      var b = el('button', null, u[1]); b.type = 'button'; b.setAttribute('aria-pressed', u[0] === key ? 'true' : 'false');
+      b.addEventListener('click', function () { if (u[0] !== chartState.key) { openChart(u[0]); $('chart-sheet').scrollTop = 0; } });
+      box.append(b);
+    });
+    box.hidden = false;
   }
-  function renderSikkeTahmin() {
-    var box = $('sikke-tahmin');
-    if (!box) return;
-    clear(box);
-    var coins = rows('gold').filter(function (r) { return (r.order || 0) >= 10 && r.bid != null && r.ask != null && SIKKE_AD[r.metric]; }).sort(function (a, b) { return a.order - b.order; });
-    if (!coins.length) { box.append(el('p', 'sub', state.data ? 'Sikke fiyatları (Truncgil) alınamadı; olasılık hesaplanamıyor.' : 'Fiyatlar yükleniyor…')); return; }
-    var ser = GA && GA.seriesFor ? GA.seriesFor('GRAM') : null, bars = ser && ser.d;
-    var O = bars && bars.length >= 160 && window.GMITAHMIN && GMITAHMIN.ozet ? GMITAHMIN.ozet(bars, { dp: 0, unit: 'TL', seviyeler: [], test: koniAyar('GRAM', bars) }) : null;
-    if (!O) { box.append(el('p', 'sub', 'Gram altının geçmiş verisi telefona çekilince olasılıklar burada görünür.')); return; }
-    if (!coins.some(function (r) { return r.metric === sikkeSec.k; })) sikkeSec.k = coins[0].metric;
-    var c = coins.filter(function (r) { return r.metric === sikkeSec.k; })[0];
-    var secim = el('div', 'segbar tg-seg'); secim.setAttribute('role', 'tablist'); secim.setAttribute('aria-label', 'Sikke');
-    coins.forEach(function (r) {
-      var b = el('button', null, SIKKE_AD[r.metric]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', r.metric === c.metric ? 'true' : 'false');
-      b.addEventListener('click', function () { sikkeSec.k = r.metric; renderSikkeTahmin(); });
-      secim.append(b);
-    });
-    var taraf = el('div', 'chips');
-    [['satis', 'Satış fiyatıyla'], ['alis', 'Alış fiyatıyla']].forEach(function (t) {
-      var b = el('button', null, t[1]); b.type = 'button'; b.setAttribute('aria-pressed', sikkeSec.taraf === t[0] ? 'true' : 'false');
-      b.addEventListener('click', function () { sikkeSec.taraf = t[0]; renderSikkeTahmin(); });
-      taraf.append(b);
-    });
-    var tbn = sikkeSec.taraf === 'alis' ? c.bid : c.ask;
-    box.append(secim, taraf, el('p', 'pmeta', c.label + ' bugün: alış ' + num(c.bid, 0) + ' TL, satış ' + num(c.ask, 0) + ' TL (Truncgil, ' + (c.time || '') + '). ' +
-      (sikkeSec.taraf === 'alis' ? 'Hesap alış fiyatıyla: kuyumcunun senden alacağı fiyat.' : 'Hesap satış fiyatıyla: kuyumcudan alırken ödenen fiyat.')));
-    tahminBolum(box, O, { taban: tbn, dp: 0, unit: 'TL', herGun: false, sorKey: 'sikke:' + c.metric + ':' + sikkeSec.taraf, seviye: false,
-      etiket: 'En olası ' + (sikkeSec.taraf === 'alis' ? 'alış' : 'satış') + ' fiyatı', guvenOn: 'Gram altın için: ',
-      nasilOn: 'Hesap gram altının hareketinden yapılır ve seçilen altının bugünkü fiyatına uygulanır. ', yenile: renderSikkeTahmin });
-    box.append(el('p', 'pmeta', 'Çeyrek, yarım, tam ve Ata altının uygulamada geçmiş fiyat serisi yok. Olasılıklar gram altının son ' + num(O.yil, 1) +
-      ' yıllık hareketinden hesaplanır; sikke fiyatının gram altınla aynı oranda hareket ettiği varsayılır. İşçilik ve kuyumcu farkı değişirse gerçek fiyat biraz farklı olabilir.'));
+  // Sikkenin kendi geçmiş fiyatı yok: grafiğin neyden çizildiği açıkça yazılır
+  function renderTurevNot(key, name) {
+    var box = $('ch-turev'), o = GA && GA.turev ? GA.turev(key) : null;
+    if (!o) { box.hidden = true; return; }
+    var ad = String(name || key), tam = ad + (/ı$/.test(ad) ? 'nın' : 'ın');
+    box.textContent = tam + ' uygulamada kendi geçmiş fiyatı yok. Grafik, yön ve olasılıklar gram altının (teorik) geçmişinden hesaplandı: bugünkü satış fiyatı (Truncgil) ' +
+      'son gram fiyatının ' + num(o.oran, 3) + ' katı ve geçmişte de bu oran varsayıldı. İşçilik ve kuyumcu farkı değiştiyse gerçek geçmiş fiyatlar biraz farklıdır.';
+    box.hidden = false;
   }
 
   // Tüm göstergeler tablosu
@@ -1328,7 +1360,7 @@
   }
   function renderAssetYorum(x) {
     var box = clear($('ch-yorum')), ctx = yorumCtx();
-    if (x) { ctx.bt = btFor(x.key); ctx.makas = makasGet(); }
+    if (x) { ctx.bt = btFor(x.key); ctx.makas = makasGet(); ctx.turev = GA && GA.turev ? GA.turev(x.key) : null; }
     var y = YZ && x ? YZ.asset(x, ctx) : null;
     box.hidden = !y;
     if (!y) return;
@@ -1676,7 +1708,6 @@
       if (aktifCip && aktifCip.scrollIntoView) aktifCip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     if (v === 'altin' && sb === 'seviyeler') renderLadder();
-    if (v === 'altin' && sb === 'fiyatlar') renderSikkeTahmin();
     if (v === 'ozet' && state.data) { renderOzetKartlar(); renderIzlenen(); }
     return r;
   }
