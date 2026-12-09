@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var KEYS = ['gmi-birikim', 'gmi-defter', 'gmi-makas', 'gmi-alarm', 'gmi-alarm-hit', 'gmi-sinyal-log', 'gmi-uyarilar', 'gmi-gecmis-test', 'gmi-tahmin-log', 'gmi-katman',
-    'gmi-izlenen', 'gmi-hisseler', 'gmi-kripto-ek', 'gmi-tema', 'gmi-ozet-altin'];
+    'gmi-izlenen', 'gmi-hisseler', 'gmi-kripto-ek', 'gmi-tema', 'gmi-ozet-altin', 'gmi-birikim-satis', 'gmi-mevduat'];
   var bekleyen = null;
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -50,6 +50,7 @@
   function ozetTxt(y) {
     var ls = y.ls || {}, p = [];
     p.push(sayi(ls['gmi-birikim'] || '[]') + ' birikim kaydı');
+    if (ls['gmi-birikim-satis']) p.push(sayi(ls['gmi-birikim-satis']) + ' satış kaydı');
     p.push((y.native && y.native.alarms ? sayi(y.native.alarms) : sayi(ls['gmi-alarm'] || '[]')) + ' alarm');
     p.push(sayi(ls['gmi-defter'] || '[]') + ' fiyat defteri kaydı');
     if (ls['gmi-hisseler']) p.push(sayi(ls['gmi-hisseler']) + ' izlenen hisse');

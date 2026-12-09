@@ -26,6 +26,13 @@
     var x = l[l.length - 1];
     return { oran: x.alis / x.piyasa.alis, ad: x.ad, t: x.t };
   }
+  // Bugünün özeti için: son kaydın kuyumcu alışı ve satışının o anki piyasa alışı ve satışına oranı
+  function oranlar(tur) {
+    var l = liste().filter(function (x) { return x.tur === tur && x.piyasa && x.piyasa.alis > 0 && x.piyasa.satis > 0; });
+    if (!l.length) return null;
+    var x = l[l.length - 1];
+    return { alis: x.alis / x.piyasa.alis, satis: x.satis / x.piyasa.satis, ad: x.ad, t: x.t };
+  }
 
   function renderOzet() {
     var box = $('df-ozet'), l = liste();
@@ -89,7 +96,7 @@
     if (!a || !s || a <= 0 || s <= 0) { msg.textContent = 'Alış ve satış fiyatını yaz (ör. 5.420 ve 5.560).'; return; }
     if (s < a) { msg.textContent = 'Satış fiyatı alış fiyatından düşük olamaz; yerlerini kontrol et.'; return; }
     if ((s - a) / s > 0.2) { msg.textContent = 'Fark %20\'den büyük çıktı; fiyatları kontrol et.'; return; }
-    var f = tur === 'B22' ? null : A().fiyat(tur, 'alis');
+    var f = tur === 'B22' ? (window.GMIBIRIKIM && window.GMIBIRIKIM.fiyatB22 ? window.GMIBIRIKIM.fiyatB22() : null) : A().fiyat(tur, 'alis');
     if (f && f.alis && (a / f.alis > 1.5 || a / f.alis < 0.5)) { msg.textContent = 'Fiyat piyasadan çok farklı (piyasa alışı ' + num(f.alis, 2) + ' TL). Ürünü ve fiyatı kontrol et.'; return; }
     var l = liste();
     l.push({ id: 'd' + Date.now().toString(36), t: zaman(), ad: ad, tur: tur, alis: a, satis: s, piyasa: f ? { alis: f.alis, satis: f.satis, time: f.time || '' } : null, not: $('df-not').value.trim() });
@@ -120,5 +127,5 @@
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.GMIDEFTER = { oran: oran, render: render, liste: liste, hazirla: hazirla };
+  window.GMIDEFTER = { oran: oran, oranlar: oranlar, render: render, liste: liste, hazirla: hazirla };
 })();

@@ -161,6 +161,7 @@
     var sel = $('al-varlik'), k = String(o.asset || '');
     if (!sel.querySelector('option[value="' + k.replace(/"/g, '') + '"]')) secenekler();
     sel.value = k;
+    if (sel.value !== k) { $('al-msg').textContent = 'Bu varlık alarm listesinde yok; önce izleme listene ekle.'; return; }
     if (o.field) $('al-alan').value = o.field;
     if (o.dir) $('al-yon').value = o.dir;
     ipucu();

@@ -1,5 +1,5 @@
 // GMI Piyasa — service worker: çevrimdışı çalışma ve bildirimler
-const CACHE = 'gmi-piyasa-v16';
+const CACHE = 'gmi-piyasa-v17';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'engine/ta_engine.js', 'analysis.js', 'chart.js', 'yorum.js', 'formasyon.js', 'tahmin.js', 'iller.js', 'yakin.js', 'birikim.js', 'alarm.js', 'defter.js', 'yedek.js', 'varliklar.js',
   'fonts/inter-regular.woff', 'fonts/inter-medium.woff', 'fonts/inter-semibold.woff', 'fonts/inter-bold.woff', 'fonts/interdisplay-semibold.woff', 'fonts/lora-variable.ttf',

@@ -398,6 +398,22 @@
     YO_ON[key] = { id: id, o: o };
     return o;
   }
+  // Fiyatın h işlem günü sonra bugünkünün 'oran' katının üstünde olma (ust) ve h gün içinde en az bir kez o seviyeye değme (deg)
+  // olasılığı. yukselmeOlasiligi ile aynı seri ve ayar (sikkede gram altının serisi). Birikim (başa baş) ve Bugünün özeti (al-sat farkı).
+  var EO_ON = {};
+  function esikOlasilik(key, oran, h) {
+    var ta = GA && GA.assets && GA.assets[key];
+    if (ta && ta.turev) key = ta.turev;
+    if (!window.GMITAHMIN || !GMITAHMIN.dagilim || !(oran > 0) || !(h > 0)) return null;
+    var ser = GA && GA.seriesFor ? GA.seriesFor(key) : null, bars = ser && ser.d;
+    if (!bars || bars.length < 160) return null;
+    var son = bars[bars.length - 1], id = [key, bars.length, son.t, son.c, h, oran.toFixed(5)].join(':');
+    if (EO_ON[id] !== undefined) return EO_ON[id];
+    var D = GMITAHMIN.dagilim(bars, h, { kal: koniAyar(key, bars) }), r = null;
+    if (D) r = { ust: GMITAHMIN.olasilik(D, D.px * oran, null), deg: oran > 1 ? GMITAHMIN.degme(bars, D.px * oran, h) : 1, h: h, yil: Math.round(Math.min(504, bars.length - 1) / 252 * 10) / 10 };
+    EO_ON[id] = r;
+    return r;
+  }
   var goBekle = null;
   function renderGunOzet() {
     var box = $('gun-ozet');
@@ -426,10 +442,18 @@
       var kap = el('div', 'go-kap'); kap.append(ustEk, b); box.append(kap);
     };
     var gunAd = function (key) { return key === 'BTC' ? '5\u00a0gün' : '5\u00a0işlem günü'; };
-    var ileri = function (key, V, esikF) {
+    // Altında: kuyumcuda alıp satmanın farkı bilinirse (fiyat defteri ya da son alım) bu farkı kapatarak kârda olma olasılığı
+    var alSatCumle = function (key) {
+      var F = window.GMIBIRIKIM && GMIBIRIKIM.alSatFarki ? GMIBIRIKIM.alSatFarki(key) : null;
+      if (!F) return ' Bu olasılığa kuyumcunun alış-satış farkı dahil değil.';
+      var E = esikOlasilik(key, 1 + F.g, 5);
+      if (!E || E.ust == null) return '';
+      return ' Kuyumcu farkıyla (' + F.kaynak + ' %' + num(100 * F.g, 1) + ') bugün alıp ' + gunAd(key) + ' sonra satınca kârda olma olasılığı ' + oranTxt(E.ust) + '.';
+    };
+    var ileri = function (key, V, esikF, altin) {
       var m = (key === 'BTC' ? '10 günde ' : '2 haftada ') + pct(V.ch10, 1) + '.', o = yukselmeOlasiligi(key, false);
       if (o === undefined) eksik = true;
-      else if (o != null) m += ' ' + gunAd(key) + ' sonra bugünkünden yüksek olma olasılığı ' + oranTxt(o) + '.';
+      else if (o != null) m += ' ' + gunAd(key) + ' sonra bugünkünden yüksek olma olasılığı ' + oranTxt(o) + '.' + (altin ? alSatCumle(key) : '');
       var es = esikF ? vadeEsik(V, esikF, true)[0] : null;
       return es ? m + ' ' + es : m;
     };
@@ -448,12 +472,21 @@
         });
       }
       var pr = U[0] === 'GRAM' ? null : priceRow(U[0]);
-      satir(U[0], U[3], bugun(U[0], U[2]), Vg, (pr ? 'Satış ' + tlF(pr.ask) + ', alış ' + tlF(pr.bid) + '. ' : '') + ileri(U[0], Vg, tlF), sw);
+      satir(U[0], U[3], bugun(U[0], U[2]), Vg, (pr ? 'Satış ' + tlF(pr.ask) + ', alış ' + tlF(pr.bid) + '. ' : '') + ileri(U[0], Vg, tlF, true), sw);
     }
     [['USDTRY', 'Dolar', 'usd'], ['XU100', 'BIST 100', null], ['BTC', 'Bitcoin', null]].forEach(function (g) {
       var V = vadeler(g[0]); if (!V) return;
       satir(g[0], g[1], bugun(g[0], g[2]), V, ileri(g[0], V, null));
     });
+    // Al-sat uyarısı: oklar ve olasılıklar ileriyi bilmez; kuyumcunun alış-satış farkı kısa vadeli küçük yükselişleri siler
+    if (box.querySelector('.go-satir')) {
+      var F0 = Vg && window.GMIBIRIKIM && GMIBIRIKIM.alSatFarki ? GMIBIRIKIM.alSatFarki(U[0]) : null, uy0 = el('div', 'go-uyari');
+      uy0.append(el('strong', null, 'Al-sat uyarısı. '), document.createTextNode('Oklar ve olasılıklar geçmiş fiyat hareketlerinden hesaplanır, ileriyi bilmez; ' +
+        'Analiz\'deki geçmiş testine göre eğilim etiketlerinin çoğu yönü rastgele bir günden daha iyi göstermiyor. Kuyumcuda alıp satarken ödenen fark' +
+        (F0 ? ' (' + U[1].toLocaleLowerCase('tr-TR') + ', ' + F0.kaynak + ' %' + num(100 * F0.g, 1) + ')' : '') +
+        ' kısa vadeli küçük yükselişleri siler; kısa vadede alıp satmayı düşünüyorsan bunu hesaba kat.'));
+      box.append(uy0);
+    }
     // Dikkat: son 24 saatin uyarıları, çalan alarmlar, sıradaki önemli veri
     var dikkat = [], uy = [], simdi = Date.now();
     rows('alerts').forEach(function (a) {
@@ -1708,7 +1741,7 @@
       if (aktifCip && aktifCip.scrollIntoView) aktifCip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     if (v === 'altin' && sb === 'seviyeler') renderLadder();
-    if (v === 'ozet' && state.data) { renderOzetKartlar(); renderIzlenen(); }
+    if (v === 'ozet' && state.data) { renderGunOzet(); renderOzetKartlar(); renderIzlenen(); }   // birikim değiştiyse al-sat farkı da güncellenir
     return r;
   }
   function go(h) {
@@ -1921,7 +1954,7 @@
     num: num, pct: pct, when: when, sign: sign, parseTr: parseTr, el: el, clear: clear, extLink: extLink, MON: MON,
     lsGet: lsGetJ, lsSet: lsSetJ, makasGet: makasGet, makasKaydet: makasKaydet, openSheet: openSheet, go: go,
     openChart: openChart, chartYenile: chartYenile, qrow: qrow, dir: dir, favoriler: favoriler, izlenenCiz: function () { if (state.data && !favDuzen) renderIzlenen(); },
-    refreshBanner: function () { if (state.data) renderBanner(); }
+    refreshBanner: function () { if (state.data) renderBanner(); }, esikOlasilik: esikOlasilik
   };
 
   /* ---------- başlat ---------- */

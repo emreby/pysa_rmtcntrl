@@ -70,7 +70,7 @@
       if (r.err && r.price == null) { Q[s] = Object.assign(Q[s] || {}, { hata: r.err, t: Date.now() }); return; }
       Q[s] = { fiyat: r.price, onceki: r.prev, chg: r.chg, saat: r.time, closes: r.closes, ad: r.name, para: r.currency, t: Date.now(), hata: null, onbellek: !!r.stale };
       tanit(s, adBul(s));
-    }).then(function () { qKaydet(); ciz(); if (window.GMIALARM) GMIALARM.kontrol(); if (A().izlenenCiz) A().izlenenCiz(); });
+    }).then(function () { qKaydet(); ciz(); if (window.GMIALARM) GMIALARM.kontrol(); if (A().izlenenCiz) A().izlenenCiz(); if (window.GMIBIRIKIM) GMIBIRIKIM.render(); });
   }
 
   function trtSimdi() { var d = new Date(Date.now() + 10800000); return { gun: d.getUTCDay(), dk: d.getUTCHours() * 60 + d.getUTCMinutes(), tarih: d.toISOString().slice(0, 10) }; }
@@ -286,7 +286,7 @@
   // İzlediklerin (Özet) için gereken dinamik varlıkların fiyatları
   function yenile(zorla) {
     var fav = (A().favoriler ? A().favoriler() : []).filter(dinamik).map(sembol);
-    var l = fav.slice();
+    var l = fav.concat(window.GMIBIRIKIM && GMIBIRIKIM.semboller ? GMIBIRIKIM.semboller() : []);   // birikimdeki hisse ve kriptolar
     if (aktif === 'hisse') l = l.concat(hisseler().map(function (x) { return x.sym; }));
     if (aktif === 'kripto') l = l.concat(kriptolar().map(function (x) { return x.sym; }));
     return getir(l.filter(function (s, i) { return l.indexOf(s) === i; }), zorla);
@@ -301,5 +301,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
   window.GMIVARLIK = { goster: goster, satir: satir, bilgi: bilgi, fiyat: fiyat, dinamik: dinamik, ac: ac, alarmVarliklar: alarmVarliklar, hata: hata,
-    yenile: yenile, kapanislar: kapanislar, aramaOdak: aramaOdak, hisseEkle: hisseEkle, sembol: sembol, anahtar: anahtar };
+    yenile: yenile, kapanislar: kapanislar, aramaOdak: aramaOdak, hisseEkle: hisseEkle, sembol: sembol, anahtar: anahtar, hisseler: hisseler, kriptolar: kriptolar };
 })();

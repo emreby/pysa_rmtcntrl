@@ -179,9 +179,10 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
     <div class="segbar" id="portfoy-seg" role="tablist" aria-label="Portföy"><button type="button" role="tab" data-sub="birikim" aria-selected="false">Birikimim</button><button type="button" role="tab" data-sub="alarm" aria-selected="false">Alarmlar</button><button type="button" role="tab" data-sub="duzenli" aria-selected="false">Düzenli alım</button></div>
     <div class="alt" data-alt="birikim">
       <h2 class="h2">Birikimim</h2>
-      <p class="sub">Elindeki altın ve dövizi gir; bugünkü değerini ve alış fiyatına göre kâr ya da zararını gösterir. Bilgiler yalnız bu telefonda saklanır.</p>
+      <p class="sub">Elindeki altını, dövizi, hisseyi ve kriptoyu gir; bugünkü değerini, kâr ya da zararını, enflasyona göre durumunu gösterir. Sattığında "Sat" ile kaydet. Bilgiler yalnız bu telefonda saklanır.</p>
       <div id="bk-ozet"></div>
       <ol class="list" id="bk-list"></ol>
+      <div id="bk-satislar"></div>
       <details class="card bk-ekle" id="bk-ekle">
         <summary>Varlık ekle</summary>
         <form class="frm" id="bk-form" autocomplete="off">
@@ -194,11 +195,12 @@ try{if(window.GMI_NATIVE&&GMI_NATIVE.insets){var o=JSON.parse(GMI_NATIVE.insets(
             <label>Alış tarihi<input id="bk-tarih" type="date"></label>
           </div>
           <label>Not<input id="bk-not" maxlength="60" placeholder="ör. düğün bileziği, banka hesabı"></label>
+          <p class="pmeta">Hisse ve kripto için önce Piyasalar'dan izleme listene ekle; burada listende olanlar çıkar.</p>
           <div class="btn-row"><button class="btn" type="submit">Ekle</button></div>
           <p class="pmeta" id="bk-msg" role="status" aria-live="polite"></p>
         </form>
       </details>
-      <p class="pmeta">Bugünkü değer, piyasanın alış fiyatıyla (satarken alacağın fiyat) hesaplanır: altında Truncgil, dövizde serbest piyasa. Kuyumcu genellikle piyasa satışının üstünde satar; bu yüzden kuyumcudan yeni aldığın altın ilk gün zararda görünür. Kâr/zarar iki parçaya ayrılır: alırken ödenen fark (kuyumcunun farkı ve piyasanın alış-satış farkı) ve alıştan beri piyasa hareketi. Başa baş, piyasa alışının ödediğin fiyata çıkmasıdır. Kuyumcu fiyat defterinde aynı ürün için kayıt varsa, kuyumcuya satıştaki tahmini değer ve başa baş da gösterilir.</p>
+      <p class="pmeta">Bugünkü değer, piyasanın alış fiyatıyla (satarken alacağın fiyat) hesaplanır: altında Truncgil, dövizde serbest piyasa. Kuyumcu genellikle piyasa satışının üstünde satar; bu yüzden kuyumcudan yeni aldığın altın ilk gün zararda görünür. Kâr/zarar iki parçaya ayrılır: alırken ödenen fark (kuyumcunun farkı ve piyasanın alış-satış farkı) ve alıştan beri piyasa hareketi. Başa baş, piyasa alışının ödediğin fiyata çıkmasıdır; altındaki olasılıklar son iki yılın fiyat hareketlerinden hesaplanır, yön tahmini değildir. Kuyumcu fiyat defterinde aynı ürün için kayıt varsa, kuyumcuya satıştaki tahmini değer ve başa baş da gösterilir. 22 ayar bilezik Altınkaynak'ın 22 ayar alışıyla (yoksa gram alışı × 0,916), hisse Yahoo fiyatıyla (≈15 dk gecikmeli), kripto Yahoo'nun dolar fiyatı × dolar alışıyla değerlenir. Enflasyon karşılaştırması TCMB'nin yayımladığı aylık TÜFE ile, mevduat karşılaştırması senin yazdığın net faizle yapılır.</p>
     </div>
     <div class="alt" data-alt="alarm" hidden>
       <h2 class="h2">Fiyat alarmlarım</h2>
